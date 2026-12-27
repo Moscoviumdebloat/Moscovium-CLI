@@ -6,7 +6,7 @@
     The distributed artifact has to be one self-contained file, because the
     headline entry point is:
 
-        irm https://moscovium.win | iex
+        irm https://raw.githubusercontent.com/Moscoviumdebloat/Moscovium-CLI/main/moscovium.ps1 | iex
 
     which has nowhere to put a second file. So this concatenates every src/*.ps1
     in name order, embeds the JSON catalogs as here-strings, and wraps the whole
@@ -162,7 +162,7 @@ $header = @"
     Windows debloat and setup toolbox - the command line companion to
     https://github.com/Moscoviumdebloat/Moscovium
 
-        irm https://moscovium.win | iex
+        irm https://raw.githubusercontent.com/Moscoviumdebloat/Moscovium-CLI/main/moscovium.ps1 | iex
 
     Build $BuildId  (a digest of src/ and data/ - same sources, same id).
     Check with:  .\moscovium.ps1 -Version
@@ -269,8 +269,11 @@ $footer = @"
     `$previousEncoding = Initialize-ConsoleEncoding
 
     try {
-        `$exitCode = Invoke-Main -Bound `$BoundParameters
-        if (`$exitCode -ne 0) { `$global:LASTEXITCODE = `$exitCode }
+        # Last item only: anything an action leaks to the pipeline comes out first.
+        `$exitCode = Invoke-Main -Bound `$BoundParameters | Select-Object -Last 1
+        # Always set, or a native tool's harmless code (winget: already installed)
+        # is left behind looking like our failure.
+        `$global:LASTEXITCODE = [int]`$exitCode
     }
     catch {
         Write-Host ''
@@ -319,6 +322,7 @@ foreach ($file in $sources) {
     # Embedding happens after indenting: see Set-EmbeddedLiteral.
     if ($file.Name -eq '01-Catalog.ps1') {
         $text = Set-EmbeddedLiteral -Text $text -Name 'EmbeddedTweaksJson' -Content (Read-DataFile 'tweaks.json')
+        $text = Set-EmbeddedLiteral -Text $text -Name 'EmbeddedExtraTweaksJson' -Content (Read-DataFile 'tweaks-extra.json')
         $text = Set-EmbeddedLiteral -Text $text -Name 'EmbeddedAppsJson'   -Content (Read-DataFile 'apps.json')
     }
     if ($file.Name -eq '40-Toolbox.ps1') {

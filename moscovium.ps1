@@ -3,9 +3,9 @@
     Windows debloat and setup toolbox - the command line companion to
     https://github.com/Moscoviumdebloat/Moscovium
 
-        irm https://moscovium.win | iex
+        irm https://raw.githubusercontent.com/Moscoviumdebloat/Moscovium-CLI/main/moscovium.ps1 | iex
 
-    Build b491b0561c  (a digest of src/ and data/ - same sources, same id).
+    Build ac3640899e  (a digest of src/ and data/ - same sources, same id).
     Check with:  .\moscovium.ps1 -Version
 
     GENERATED FILE - do not edit.
@@ -180,6 +180,9 @@ param(
             Applied    = 0
             Failed     = 0
             Skipped    = 0
+            # Sticky, unlike Failed, which Write-RunSummary resets after each batch.
+            # Decides the exit code.
+            HadError   = $false
         }
     }
 
@@ -270,6 +273,7 @@ param(
 
     function Write-Err {
         param([Parameter(Mandatory)][string]$Message)
+        $Ctx.HadError = $true
         Write-Status -Glyph (Get-Glyph 'Err') -Color (Get-Color 'Err') -Message $Message -MessageColor (Get-Color 'Err')
         Write-Log $Message 'ERROR'
     }
@@ -405,13 +409,18 @@ param(
 
         $argText = $parts -join ' '
 
+        # An elevated process starts in System32, so relative paths (-Profile
+        # .\setup.json) would stop resolving without this.
+        $cwd = (Get-Location -PSProvider FileSystem).ProviderPath -replace "'", "''"
+        $setLocation = "Set-Location -LiteralPath '$cwd'; "
+
         if ($PSCommandPath -and (Test-Path -LiteralPath $PSCommandPath)) {
             $escaped = $PSCommandPath -replace "'", "''"
-            return "& '$escaped' $argText"
+            return "$setLocation& '$escaped' $argText"
         }
 
         $url = $Ctx.SourceUrl -replace "'", "''"
-        return "& ([scriptblock]::Create((irm '$url'))) $argText"
+        return "$setLocation& ([scriptblock]::Create((irm '$url'))) $argText"
     }
 
     function Invoke-SelfElevate {
@@ -493,7 +502,10 @@ param(
     # tools/Sync-Catalog.ps1 and embedded into the bundle by build.ps1, so the single
     # distributed moscovium.ps1 has no runtime dependency on the repo.
     #
-    # build.ps1 rewrites the two assignments below. When they are empty we are
+    # tweaks-extra.json is the CLI's own: new tweaks, corrected copies of generated
+    # ones (same name wins), and risk labels. Sync-Catalog never touches it.
+    #
+    # build.ps1 rewrites the three assignments below. When they are empty we are
     # running from the source tree, so fall back to reading data/ from disk.
     # =============================================================================
 
@@ -3057,6 +3069,716 @@ param(
                }
 }
 '@
+    $EmbeddedExtraTweaksJson = @'
+{
+  "risks": {
+    "Disable Memory Integrity (HVCI)": "Security risk",
+    "Disable Location Tracking": "Situational",
+    "Set Time to UTC": "Situational",
+    "Disable Lock Screen": "Situational",
+    "Disable Fullscreen Optimizations": "Situational",
+    "Disable Background Apps": "Situational",
+    "Disable Multiplane Overlay": "Situational",
+    "Disable Storage Sense": "Situational",
+    "Disable Reserved Storage": "Situational",
+    "Prefer IPv4 over IPv6": "Situational",
+    "Disable Teredo": "Situational",
+    "Remove Temp Files": "Situational"
+  },
+  "tweaks": [
+    {
+      "name": "Disable Mouse Acceleration",
+      "description": "Removes mouse acceleration for consistent aiming. Takes effect after signing out; the Mouse page applies it live.",
+      "category": "Gaming & Performance",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "HKEY_CURRENT_USER\\Control Panel\\Mouse",
+          "name": "MouseSpeed",
+          "type": "String",
+          "value": "0"
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Control Panel\\Mouse",
+          "name": "MouseThreshold1",
+          "type": "String",
+          "value": "0"
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Control Panel\\Mouse",
+          "name": "MouseThreshold2",
+          "type": "String",
+          "value": "0"
+        }
+      ]
+    },
+    {
+      "name": "Disable Sticky Keys",
+      "description": "Stops the Shift-pressed-5-times Sticky Keys prompt. Takes effect after signing out.",
+      "category": "Gaming & Performance",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "HKEY_CURRENT_USER\\Control Panel\\Accessibility\\StickyKeys",
+          "name": "Flags",
+          "type": "String",
+          "value": "506"
+        }
+      ]
+    },
+    {
+      "name": "Visual Effects: Best Performance",
+      "description": "Turns off animations and eye candy for snappier UI.",
+      "category": "Gaming & Performance",
+      "kind": "Registry",
+      "registry": [
+        {
+          "path": "HKEY_CURRENT_USER\\Control Panel\\Desktop",
+          "name": "DragFullWindows",
+          "type": "String",
+          "value": "0"
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Control Panel\\Desktop",
+          "name": "MenuShowDelay",
+          "type": "String",
+          "value": "0"
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Control Panel\\Desktop\\WindowMetrics",
+          "name": "MinAnimate",
+          "type": "String",
+          "value": "0"
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Control Panel\\Keyboard",
+          "name": "KeyboardDelay",
+          "type": "String",
+          "value": "0"
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "ListviewAlphaSelect",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "ListviewShadow",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "TaskbarAnimations",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VisualEffects",
+          "name": "VisualFXSetting",
+          "type": "DWord",
+          "value": 3
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\DWM",
+          "name": "EnableAeroPeek",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "TaskbarMn",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "ShowTaskViewButton",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Search",
+          "name": "SearchboxTaskbarMode",
+          "type": "DWord",
+          "value": 0
+        }
+      ],
+      "risk": "Safe"
+    },
+    {
+      "name": "Disable CPU Mitigations",
+      "description": "Disables the Spectre variant 2 and Meltdown mitigations for a small CPU gain on older CPUs. Security tradeoff, requires reboot.",
+      "category": "Hardware & Gaming",
+      "kind": "Registry",
+      "risk": "Security risk",
+      "registry": [
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management",
+          "name": "FeatureSettingsOverride",
+          "type": "DWord",
+          "value": 3
+        },
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management",
+          "name": "FeatureSettingsOverrideMask",
+          "type": "DWord",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "name": "Disable Hibernation",
+      "description": "Turns hibernation off and removes hiberfil.sys (saves disk space). Fast Startup stops working too.",
+      "category": "Gaming & Performance",
+      "kind": "Registry",
+      "risk": "Situational",
+      "registry": [
+        {
+          "path": "Hibernation",
+          "name": "",
+          "type": "Hibernation",
+          "value": "off"
+        },
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FlyoutMenuSettings",
+          "name": "ShowHibernateOption",
+          "type": "DWord",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "High Performance Power Plan",
+      "description": "Switches Windows to the High Performance power plan so the CPU never downclocks.",
+      "category": "Hardware & Gaming",
+      "kind": "Registry",
+      "risk": "Situational",
+      "registry": [
+        {
+          "path": "ActivePowerPlan",
+          "name": "",
+          "type": "PowerPlan",
+          "value": "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c"
+        }
+      ]
+    },
+    {
+      "name": "Ultimate Performance Power Plan",
+      "description": "Adds and switches to the hidden Ultimate Performance plan. Uses more power; not for laptops on battery.",
+      "category": "Hardware & Gaming",
+      "kind": "Registry",
+      "risk": "Situational",
+      "registry": [
+        {
+          "path": "ActivePowerPlan",
+          "name": "",
+          "type": "PowerPlan",
+          "value": "d05c0b1e-7a11-4e5f-9c0d-4d6f73636f76"
+        }
+      ]
+    },
+    {
+      "name": "Disable PCIe Link Power Saving",
+      "description": "Keeps PCIe devices at full link power while plugged in. Applies to the active power plan.",
+      "category": "Hardware & Gaming",
+      "kind": "Registry",
+      "risk": "Situational",
+      "registry": [
+        {
+          "path": "501a4d13-42af-4429-9fd1-a8218c268e20\\ee12f906-d277-404b-b6da-e5fa1a576df5",
+          "name": "AC",
+          "type": "PowerSetting",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "Disable USB Selective Suspend",
+      "description": "Stops Windows suspending idle USB devices while plugged in. Helps with dropouts on mice, headsets and DACs.",
+      "category": "Hardware & Gaming",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "2a737441-1930-4402-8d77-b2bebba308a3\\48e6b7a6-50f5-4782-a5d4-53bb8f07e226",
+          "name": "AC",
+          "type": "PowerSetting",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "Disable Power Throttling",
+      "description": "Stops Windows slowing down background apps to save power. Shortens battery life on laptops. Requires reboot.",
+      "category": "Hardware & Gaming",
+      "kind": "Registry",
+      "risk": "Situational",
+      "registry": [
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Power\\PowerThrottling",
+          "name": "PowerThrottlingOff",
+          "type": "DWord",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "name": "Optimizations for Windowed Games",
+      "description": "Uses the newer flip presentation for DirectX 10 and 11 games in a window, for lower latency.",
+      "category": "Gaming & Performance",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "DirectXUserGlobalSettings",
+          "name": "SwapEffectUpgradeEnable",
+          "type": "DirectX",
+          "value": "1"
+        }
+      ]
+    },
+    {
+      "name": "Stop Controller Opening Game Bar",
+      "description": "The Xbox button on a controller no longer opens the Game Bar.",
+      "category": "Gaming & Performance",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\GameBar",
+          "name": "UseNexusForGameBarEnabled",
+          "type": "DWord",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "Disable Filter and Toggle Keys Shortcuts",
+      "description": "Stops the hold-Shift and hold-Num-Lock accessibility prompts. Takes effect after signing out.",
+      "category": "Gaming & Performance",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "HKEY_CURRENT_USER\\Control Panel\\Accessibility\\Keyboard Response",
+          "name": "Flags",
+          "type": "String",
+          "value": "122"
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Control Panel\\Accessibility\\ToggleKeys",
+          "name": "Flags",
+          "type": "String",
+          "value": "58"
+        }
+      ]
+    },
+    {
+      "name": "Disable Fast Startup",
+      "description": "Shut down fully instead of saving a partial hibernation image. Fixes odd driver and dual-boot problems; cold boots take a little longer.",
+      "category": "Gaming & Performance",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power",
+          "name": "HiberbootEnabled",
+          "type": "DWord",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "Remove Startup App Delay",
+      "description": "Launches startup apps as soon as you sign in instead of waiting for the PC to go idle.",
+      "category": "Gaming & Performance",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Serialize",
+          "name": "StartupDelayInMSec",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Serialize",
+          "name": "WaitForIdleState",
+          "type": "DWord",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "Disable Rarely Used Services",
+      "description": "Turns off the Retail Demo, Downloaded Maps, Wallet and Fax services. Takes effect after a restart.",
+      "category": "Advanced",
+      "kind": "Registry",
+      "risk": "Situational",
+      "registry": [
+        {
+          "path": "RetailDemo",
+          "name": "StartType",
+          "type": "Service",
+          "value": "disabled"
+        },
+        {
+          "path": "MapsBroker",
+          "name": "StartType",
+          "type": "Service",
+          "value": "disabled"
+        },
+        {
+          "path": "WalletService",
+          "name": "StartType",
+          "type": "Service",
+          "value": "disabled"
+        },
+        {
+          "path": "Fax",
+          "name": "StartType",
+          "type": "Service",
+          "value": "disabled"
+        }
+      ]
+    },
+    {
+      "name": "Stop Edge Running in Background",
+      "description": "Stops Edge preloading at sign-in and staying open after its last window closes.",
+      "category": "Gaming & Performance",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "StartupBoostEnabled",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "BackgroundModeEnabled",
+          "type": "DWord",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "Stop Apps Reopening After Restart",
+      "description": "Windows no longer reopens the apps you had running before a restart.",
+      "category": "Gaming & Performance",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon",
+          "name": "RestartApps",
+          "type": "DWord",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "Disable Last Access Timestamps",
+      "description": "Stops NTFS writing a timestamp each time a file is read. Some backup tools rely on it. Requires reboot.",
+      "category": "Advanced",
+      "kind": "Registry",
+      "risk": "Situational",
+      "registry": [
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\FileSystem",
+          "name": "NtfsDisableLastAccessUpdate",
+          "type": "DWord",
+          "value": -2147483647
+        }
+      ]
+    },
+    {
+      "name": "Disable Recall",
+      "description": "Turns Recall off. Windows deletes any saved Recall snapshots, and reverting does not bring them back. Requires reboot.",
+      "category": "Privacy & Telemetry",
+      "kind": "Registry",
+      "risk": "Situational",
+      "registry": [
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+          "name": "AllowRecallEnablement",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+          "name": "DisableAIDataAnalysis",
+          "type": "DWord",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "name": "Disable Copilot and Click to Do",
+      "description": "Turns off Click to Do and the built-in Copilot, and hides its taskbar button. Does not uninstall the Copilot app.",
+      "category": "Privacy & Telemetry",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+          "name": "DisableClickToDo",
+          "type": "DWord",
+          "value": 1
+        },
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsCopilot",
+          "name": "TurnOffWindowsCopilot",
+          "type": "DWord",
+          "value": 1
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsCopilot",
+          "name": "TurnOffWindowsCopilot",
+          "type": "DWord",
+          "value": 1
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "ShowCopilotButton",
+          "type": "DWord",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "Disable AI in Paint, Notepad and Edge",
+      "description": "Removes Cocreator, generative fill and Image Creator from Paint, AI writing tools from Notepad, and the Edge sidebar.",
+      "category": "Privacy & Telemetry",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
+          "name": "DisableCocreator",
+          "type": "DWord",
+          "value": 1
+        },
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
+          "name": "DisableGenerativeFill",
+          "type": "DWord",
+          "value": 1
+        },
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
+          "name": "DisableImageCreator",
+          "type": "DWord",
+          "value": 1
+        },
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\WindowsNotepad",
+          "name": "DisableAIFeatures",
+          "type": "DWord",
+          "value": 1
+        },
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "HubsSidebarEnabled",
+          "type": "DWord",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "Disable Windows Ads and Suggestions",
+      "description": "Turns off suggested apps, tips and promotions in Start, Settings, File Explorer and on the lock screen.",
+      "category": "Privacy & Telemetry",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SilentInstalledAppsEnabled",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SystemPaneSuggestionsEnabled",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SoftLandingEnabled",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "RotatingLockScreenOverlayEnabled",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SubscribedContent-310093Enabled",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SubscribedContent-338387Enabled",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SubscribedContent-338388Enabled",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SubscribedContent-338389Enabled",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SubscribedContent-338393Enabled",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SubscribedContent-353694Enabled",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SubscribedContent-353696Enabled",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SubscribedContent-353698Enabled",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "Start_IrisRecommendations",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "ShowSyncProviderNotifications",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\UserProfileEngagement",
+          "name": "ScoobeSystemSettingEnabled",
+          "type": "DWord",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "Disable Telemetry Services and Tasks",
+      "description": "Turns off the telemetry service and the scheduled tasks that collect usage data. Takes effect after a restart.",
+      "category": "Privacy & Telemetry",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "DiagTrack",
+          "name": "StartType",
+          "type": "Service",
+          "value": "disabled"
+        },
+        {
+          "path": "\\Microsoft\\Windows\\Application Experience\\Microsoft Compatibility Appraiser",
+          "name": "State",
+          "type": "Task",
+          "value": "Disabled"
+        },
+        {
+          "path": "\\Microsoft\\Windows\\Application Experience\\Microsoft Compatibility Appraiser Exp",
+          "name": "State",
+          "type": "Task",
+          "value": "Disabled"
+        },
+        {
+          "path": "\\Microsoft\\Windows\\Customer Experience Improvement Program\\Consolidator",
+          "name": "State",
+          "type": "Task",
+          "value": "Disabled"
+        },
+        {
+          "path": "\\Microsoft\\Windows\\Customer Experience Improvement Program\\UsbCeip",
+          "name": "State",
+          "type": "Task",
+          "value": "Disabled"
+        },
+        {
+          "path": "\\Microsoft\\Windows\\Feedback\\Siuf\\DmClient",
+          "name": "State",
+          "type": "Task",
+          "value": "Disabled"
+        },
+        {
+          "path": "\\Microsoft\\Windows\\Feedback\\Siuf\\DmClientOnScenarioDownload",
+          "name": "State",
+          "type": "Task",
+          "value": "Disabled"
+        },
+        {
+          "path": "\\Microsoft\\Windows\\DiskDiagnostic\\Microsoft-Windows-DiskDiagnosticDataCollector",
+          "name": "State",
+          "type": "Task",
+          "value": "Disabled"
+        }
+      ]
+    },
+    {
+      "name": "Disable Cloud Clipboard",
+      "description": "Stops clipboard contents syncing between your devices. Local clipboard history still works.",
+      "category": "Privacy & Telemetry",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+          "name": "AllowCrossDeviceClipboard",
+          "type": "DWord",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "Disable Find My Device",
+      "description": "Stops Windows recording this device's location. You will not be able to locate it if it is lost.",
+      "category": "Privacy & Telemetry",
+      "kind": "Registry",
+      "risk": "Situational",
+      "registry": [
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\FindMyDevice",
+          "name": "AllowFindMyDevice",
+          "type": "DWord",
+          "value": 0
+        }
+      ]
+    }
+  ]
+}
+'@
 
     function Get-CatalogJson {
         param(
@@ -3085,7 +3807,20 @@ param(
         $tweakData = Get-CatalogJson -Embedded $EmbeddedTweaksJson -FileName 'tweaks.json' | ConvertFrom-Json
         $appData   = Get-CatalogJson -Embedded $EmbeddedAppsJson   -FileName 'apps.json'   | ConvertFrom-Json
 
-        $Ctx.Tweaks          = @($tweakData.tweaks)
+        $extraData = Get-CatalogJson -Embedded $EmbeddedExtraTweaksJson -FileName 'tweaks-extra.json' | ConvertFrom-Json
+
+        $extras = @{}
+        foreach ($tweak in $extraData.tweaks) { $extras[$tweak.name] = $tweak }
+
+        $known = @($tweakData.tweaks | ForEach-Object { $_.name })
+        $Ctx.Tweaks = @(
+            foreach ($tweak in $tweakData.tweaks) {
+                if ($extras.ContainsKey($tweak.name)) { $extras[$tweak.name]; continue }
+                $risk = $extraData.risks.PSObject.Properties[$tweak.name]
+                $tweak | Add-Member -NotePropertyName 'risk' -NotePropertyValue $(if ($risk) { $risk.Value } else { 'Safe' }) -PassThru
+            }
+            $extraData.tweaks | Where-Object { $known -notcontains $_.name }
+        )
         $Ctx.TweakCategories = @($tweakData.categories)
         $Ctx.Apps            = @($appData.apps)
         $Ctx.AppCategories   = @($appData.categories)
@@ -3621,6 +4356,7 @@ param(
             'STRING' { [Microsoft.Win32.RegistryValueKind]::String }
             'EXPANDSTRING' { [Microsoft.Win32.RegistryValueKind]::ExpandString }
             'BINARY' { [Microsoft.Win32.RegistryValueKind]::Binary }
+            'MULTISTRING' { [Microsoft.Win32.RegistryValueKind]::MultiString }
             default  { throw "Unsupported registry value type '$Type'." }
         }
     }
@@ -3631,6 +4367,9 @@ param(
         switch ($Type.ToUpperInvariant()) {
             'DWORD'  { return [int]$Value }
             'QWORD'  { return [long]$Value }
+            # The leading comma stops PowerShell unrolling the array on return.
+            'BINARY'      { return , [byte[]]@($Value) }
+            'MULTISTRING' { return , [string[]]@($Value) }
             default  { if ($null -eq $Value) { return '' } else { return [string]$Value } }
         }
     }
@@ -3654,7 +4393,8 @@ param(
             }
 
             # GetValue with $null default distinguishes "absent" from "present and empty".
-            $current = $key.GetValue($Name, $null)
+            # Unexpanded, or %USERPROFILE% would be restored as a literal path.
+            $current = $key.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
             if ($null -eq $current) {
                 return [pscustomobject]@{
                     path = $Path; name = $Name; keyExisted = $true; existed = $false; type = $null; value = $null
@@ -3752,8 +4492,12 @@ param(
     function Test-RegistryValueApplied {
         param([Parameter(Mandatory)]$Desired)
 
-        $snapshot = Get-RegistryValueSnapshot -Path $Desired.path -Name $Desired.name
-        if (-not $snapshot.existed) { return $false }
+        $snapshot = Get-TweakValueSnapshot -Item $Desired
+        if (-not $snapshot -or -not $snapshot.existed) { return $false }
+
+        # Right number, wrong type is not applied: Windows ignores it.
+        if ($snapshot.type -ne $Desired.type) { return $false }
+        if (Test-SystemValueType $Desired.type) { return ([string]$snapshot.value -eq [string]$Desired.value) }
 
         $expected = ConvertTo-TypedRegistryValue -Type $Desired.type -Value $Desired.value
 
@@ -3779,8 +4523,10 @@ param(
         if ($Record.entries.Count -eq 0) { return $null }
 
         Initialize-State
-        $stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss')
-        $path  = Join-Path $Ctx.BackupDir "backup-$stamp.json"
+        # Named after the record, not the clock: a run saves the same record again
+        # after every tweak, and two runs in one second must not share a file.
+        $created = [datetime]::Parse($Record.createdUtc, [Globalization.CultureInfo]::InvariantCulture, 'RoundtripKind')
+        $path  = Join-Path $Ctx.BackupDir ("backup-{0}.json" -f $created.ToString('yyyyMMdd-HHmmss-fff'))
 
         $json = $Record | ConvertTo-Json -Depth 10
         [IO.File]::WriteAllText($path, $json, (New-Object Text.UTF8Encoding $false))
@@ -3828,15 +4574,228 @@ param(
         return $null
     }
 
+    # The snapshot -Revert should really restore for one value.
+    #
+    # Applying a tweak twice, or two tweaks that share a value, snapshots a value
+    # Moscovium wrote itself, and restoring that undoes nothing. So when the
+    # snapshot holds something the catalog writes there, look back for the newest
+    # one that does not. If there is none, the user had that value to begin with.
+    function Find-OriginalValue {
+        param([Parameter(Mandatory)]$Snapshot, [Parameter(Mandatory)]$Tweak)
+
+        $ours = @(@($Ctx.Tweaks) + @($Tweak) | ForEach-Object { $_.registry } |
+            Where-Object { $_ -and $_.path -eq $Snapshot.path -and $_.name -eq $Snapshot.name } |
+            ForEach-Object { [string]$_.value })
+
+        if (-not $Snapshot.existed -or $ours -notcontains [string]$Snapshot.value) { return $Snapshot }
+
+        foreach ($backup in @(Get-BackupRecords)) {
+            foreach ($entry in $backup.Record.entries.PSObject.Properties) {
+                foreach ($value in @($entry.Value.values)) {
+                    if ($value.path -ne $Snapshot.path -or $value.name -ne $Snapshot.name) { continue }
+                    if ((Get-SnapshotScheme $value) -ne (Get-SnapshotScheme $Snapshot)) { continue }
+                    if (-not $value.existed -or $ours -notcontains [string]$value.value) { return $value }
+                }
+            }
+        }
+
+        return $Snapshot
+    }
+
+# ===== src/15-System.ps1 ===============================================
+
+    # =============================================================================
+    # Tweak values that are not plain registry values.
+    #
+    # A tweak's "registry" list may also hold these types. They snapshot, compare
+    # and restore through the same three functions as registry values, so apply,
+    # revert and status need no special cases:
+    #
+    #   Service       path = service name       value = sc.exe start type
+    #   Task          path = full task path     value = Enabled | Disabled
+    #   PowerSetting  path = subgroup\setting   value = index, for the active plan
+    #   PowerPlan     path = ActivePowerPlan    value = plan GUID
+    #   Hibernation   path = Hibernation        value = on | off
+    #   DirectX       path = value name         value = one key of a packed string
+    # =============================================================================
+
+    # Our own copy of the hidden Ultimate Performance plan. A fixed GUID, so
+    # applying twice does not leave two copies.
+    $UltimatePlanTemplate = 'e9a42b02-d5df-448d-aa00-03f14749eb61'
+    $UltimatePlanCopy     = 'd05c0b1e-7a11-4e5f-9c0d-4d6f73636f76'
+    $DirectXKey           = 'HKEY_CURRENT_USER\Software\Microsoft\DirectX\UserGpuPreferences'
+
+    function Test-SystemValueType {
+        param([AllowNull()][string]$Type)
+        return $Type -in @('Service', 'Task', 'PowerSetting', 'PowerPlan', 'Hibernation', 'DirectX')
+    }
+
+    function Invoke-SystemTool {
+        param([Parameter(Mandatory)][string]$Tool, [Parameter(Mandatory)][string[]]$Arguments)
+
+        $output = & $Tool @Arguments
+        if ($LASTEXITCODE -ne 0) { throw "$Tool $($Arguments -join ' ') exited with code $LASTEXITCODE." }
+        return $output
+    }
+
+    function Get-ScheduledTaskObject {
+        param([Parameter(Mandatory)][string]$Path)
+
+        # The COM API: Get-ScheduledTask takes long enough per task to stall the list.
+        $service = New-Object -ComObject 'Schedule.Service'
+        $service.Connect()
+        try { return $service.GetFolder((Split-Path -Parent $Path)).GetTask((Split-Path -Leaf $Path)) }
+        catch { return $null }
+    }
+
+    # "A=1;B=0;" as an ordered table.
+    function Get-DirectXSetting {
+        param([Parameter(Mandatory)][string]$ValueName)
+
+        $settings = [ordered]@{}
+        $raw = Get-RegistryValueSnapshot -Path $DirectXKey -Name $ValueName
+        foreach ($pair in ([string]$raw.value -split ';')) {
+            $name, $value = $pair -split '=', 2
+            if ($name) { $settings[$name] = $value }
+        }
+        return $settings
+    }
+
+    function Save-DirectXSetting {
+        param([Parameter(Mandatory)][string]$ValueName, [Parameter(Mandatory)]$Settings)
+
+        if ($Settings.Count -eq 0) { Remove-RegistryValue -Path $DirectXKey -Name $ValueName; return }
+        $packed = -join @($Settings.Keys | ForEach-Object { "$_=$($Settings[$_]);" })
+        Set-RegistryValue -Path $DirectXKey -Name $ValueName -Type 'String' -Value $packed
+    }
+
+    # $null means this PC has no such service, task or setting.
+    function Get-TweakValueSnapshot {
+        param([Parameter(Mandatory)]$Item)
+
+        if (-not (Test-SystemValueType $Item.type)) {
+            return (Get-RegistryValueSnapshot -Path $Item.path -Name $Item.name)
+        }
+
+        $current = $null
+        $scheme = $null
+
+        switch ($Item.type) {
+            'Service' {
+                $key = "HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\$($Item.path)"
+                $start = Get-RegistryValueSnapshot -Path $key -Name 'Start'
+                if ($start.existed) {
+                    $delayed = Get-RegistryValueSnapshot -Path $key -Name 'DelayedAutostart'
+                    $current = switch ([int]$start.value) {
+                        2 { if ($delayed.existed -and $delayed.value -eq 1) { 'delayed-auto' } else { 'auto' } }
+                        3 { 'demand' }
+                        4 { 'disabled' }
+                    }
+                }
+            }
+            'Task' {
+                $task = Get-ScheduledTaskObject -Path $Item.path
+                if ($task) { $current = if ($task.Enabled) { 'Enabled' } else { 'Disabled' } }
+            }
+            'PowerSetting' {
+                # The plan is recorded: reverting has to reach the one that was
+                # changed, whichever is active by then.
+                $scheme = Get-ActivePowerScheme
+                if ($scheme) {
+                    $output = & powercfg.exe /qh $scheme @($Item.path -split '\\') 2>$null
+                    # The text is localised; the last two hex numbers are always the
+                    # plugged-in and battery values.
+                    $hex = @([regex]::Matches(($output -join "`n"), '0x[0-9a-fA-F]{8}') | ForEach-Object { $_.Value })
+                    if ($LASTEXITCODE -eq 0 -and $hex.Count -ge 2) {
+                        $current = [Convert]::ToInt32($(if ($Item.name -eq 'AC') { $hex[-2] } else { $hex[-1] }), 16)
+                    }
+                }
+            }
+            'PowerPlan' { $current = Get-ActivePowerScheme }
+            'Hibernation' {
+                $state = Get-RegistryValueSnapshot -Path 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Power' -Name 'HibernateEnabled'
+                if ($state.existed) { $current = if ($state.value) { 'on' } else { 'off' } }
+            }
+            'DirectX' {
+                $settings = Get-DirectXSetting -ValueName $Item.path
+                $exists = $settings.Contains($Item.name)
+                return [pscustomobject]@{
+                    path = $Item.path; name = $Item.name; keyExisted = $true; existed = $exists
+                    type = 'DirectX'; value = $(if ($exists) { $settings[$Item.name] }); scheme = $null
+                }
+            }
+        }
+
+        if ($null -eq $current) { return $null }
+
+        [pscustomobject]@{
+            path = $Item.path; name = $Item.name; keyExisted = $true; existed = $true
+            type = $Item.type; value = $current; scheme = $scheme
+        }
+    }
+
+    # Takes a catalog item or a snapshot; both carry path, name, type and value.
+    function Set-TweakValue {
+        param([Parameter(Mandatory)]$Item)
+
+        switch ($Item.type) {
+            'Service' { Invoke-SystemTool 'sc.exe' @('config', $Item.path, 'start=', $Item.value) | Out-Null }
+            'Task' {
+                $task = Get-ScheduledTaskObject -Path $Item.path
+                if (-not $task) { throw "Scheduled task '$($Item.path)' was not found." }
+                $task.Enabled = ($Item.value -eq 'Enabled')
+            }
+            'PowerSetting' {
+                $active = Get-ActivePowerScheme
+                $scheme = Get-SnapshotScheme $Item
+                if (-not $scheme) { $scheme = $active }
+                $verb = if ($Item.name -eq 'AC') { '/setacvalueindex' } else { '/setdcvalueindex' }
+                Invoke-SystemTool 'powercfg.exe' (@($verb, $scheme) + @($Item.path -split '\\') + @([string]$Item.value)) | Out-Null
+                # A changed value is only picked up when its plan is activated.
+                if ($scheme -eq $active) { Invoke-SystemTool 'powercfg.exe' @('/setactive', $scheme) | Out-Null }
+            }
+            'PowerPlan' {
+                if ($Item.value -eq $UltimatePlanCopy -and
+                    -not ((Invoke-SystemTool 'powercfg.exe' @('/list')) -match $UltimatePlanCopy)) {
+                    Invoke-SystemTool 'powercfg.exe' @('/duplicatescheme', $UltimatePlanTemplate, $UltimatePlanCopy) | Out-Null
+                }
+                Invoke-SystemTool 'powercfg.exe' @('/setactive', $Item.value) | Out-Null
+            }
+            'Hibernation' { Invoke-SystemTool 'powercfg.exe' @('/hibernate', $Item.value) | Out-Null }
+            'DirectX' {
+                $settings = Get-DirectXSetting -ValueName $Item.path
+                $settings[$Item.name] = $Item.value
+                Save-DirectXSetting -ValueName $Item.path -Settings $settings
+            }
+            default { Set-RegistryValue -Path $Item.path -Name $Item.name -Type $Item.type -Value $Item.value }
+        }
+    }
+
+    function Remove-TweakValue {
+        param([Parameter(Mandatory)]$Item)
+
+        if ($Item.type -ne 'DirectX') { Remove-RegistryValue -Path $Item.path -Name $Item.name; return }
+
+        $settings = Get-DirectXSetting -ValueName $Item.path
+        $settings.Remove($Item.name)
+        Save-DirectXSetting -ValueName $Item.path -Settings $settings
+    }
+
+    # Snapshots written before power settings existed have no scheme property.
+    function Get-SnapshotScheme {
+        param([Parameter(Mandatory)]$Item)
+        if ($Item.PSObject.Properties['scheme']) { return [string]$Item.scheme }
+        return ''
+    }
+
 # ===== src/20-Tweaks.ps1 ===============================================
 
     # =============================================================================
     # Applying, reverting and reporting on tweaks.
     #
-    # Most tweaks are a list of registry values. Four are actions rather than state
-    # ("kind" in the catalog): PowerPlan, RestorePoint, CleanDisk, CleanTemp. Only
-    # PowerPlan is reversible, and only because we record the previously active
-    # scheme before switching.
+    # Most tweaks are a list of values: registry values, or the system values in
+    # 15-System.ps1. Three are actions rather than state ("kind" in the catalog) and
+    # cannot be undone: RestorePoint, CleanDisk, CleanTemp.
     # =============================================================================
 
     function Test-TweakNeedsAdmin {
@@ -3845,6 +4804,8 @@ param(
         if ($Tweak.kind -ne 'Registry') { return $true }
 
         foreach ($value in @($Tweak.registry)) {
+            if ($value.type -eq 'DirectX') { continue }
+            if (Test-SystemValueType $value.type) { return $true }
             if ((Resolve-RegistryPath -FullPath $value.path).NeedsAdmin) { return $true }
         }
         return $false
@@ -3855,7 +4816,10 @@ param(
 
         if ($Tweak.kind -ne 'Registry') { return 'Action' }
 
-        $values = @($Tweak.registry)
+        # A service or task this PC does not have cannot be applied or missing.
+        $values = @($Tweak.registry | Where-Object {
+            -not (Test-SystemValueType $_.type) -or (Get-TweakValueSnapshot -Item $_)
+        })
         if ($values.Count -eq 0) { return 'Unknown' }
 
         $applied = 0
@@ -3880,26 +4844,9 @@ param(
     }
 
     function Invoke-TweakAction {
-        param(
-            [Parameter(Mandatory)]$Tweak,
-            [Parameter(Mandatory)]$BackupEntry
-        )
+        param([Parameter(Mandatory)]$Tweak)
 
         switch ($Tweak.kind) {
-
-            'PowerPlan' {
-                $previous = Get-ActivePowerScheme
-                if ($previous) { $BackupEntry.extra = @{ previousScheme = $previous } }
-
-                # Well-known GUID of the built-in High performance scheme.
-                $highPerformance = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
-                & powercfg.exe -setactive $highPerformance | Out-Null
-
-                if ($LASTEXITCODE -ne 0) {
-                    throw "powercfg exited with code $LASTEXITCODE. The High performance plan may be hidden by your OEM or by group policy."
-                }
-                return
-            }
 
             'RestorePoint' {
                 Enable-ComputerRestore -Drive "$env:SystemDrive\" -ErrorAction Stop
@@ -3984,29 +4931,34 @@ param(
 
         try {
             if ($Tweak.kind -ne 'Registry') {
-                Invoke-TweakAction -Tweak $Tweak -BackupEntry $entry
+                Invoke-TweakAction -Tweak $Tweak
+                $BackupRecord.entries[$Tweak.name] = $entry
+                Save-BackupRecord -Record $BackupRecord | Out-Null
             }
             else {
-                # Snapshot everything first so a failure part-way through still
-                # leaves a complete, usable undo record.
+                # Snapshot everything and get it on disk before the first write, so a
+                # failure part-way through, or a closed window, can still be undone.
+                $present = [System.Collections.Generic.List[object]]::new()
                 $entry.values = @(foreach ($value in @($Tweak.registry)) {
-                    Get-RegistryValueSnapshot -Path $value.path -Name $value.name
+                    $snapshot = Get-TweakValueSnapshot -Item $value
+                    if ($snapshot) { $present.Add($value); $snapshot }
+                    else { Write-Log "$($Tweak.name): this PC has no $($value.type) '$($value.path)'" }
                 })
-
-                foreach ($value in @($Tweak.registry)) {
-                    Set-RegistryValue -Path $value.path -Name $value.name -Type $value.type -Value $value.value
+                if ($present.Count -eq 0) {
+                    Write-Warn "$($Tweak.name) - skipped, this PC does not have it."
+                    $Ctx.Skipped++
+                    return
                 }
+                $BackupRecord.entries[$Tweak.name] = $entry
+                Save-BackupRecord -Record $BackupRecord | Out-Null
+
+                foreach ($value in $present) { Set-TweakValue -Item $value }
             }
 
-            $BackupRecord.entries[$Tweak.name] = $entry
             Write-Ok $Tweak.name
             $Ctx.Applied++
         }
         catch {
-            # Keep whatever we snapshotted: values written before the failure still
-            # need to be revertible.
-            if ($entry.values.Count -gt 0) { $BackupRecord.entries[$Tweak.name] = $entry }
-
             Write-Err "$($Tweak.name) - $($_.Exception.Message)"
             $Ctx.Failed++
         }
@@ -4031,10 +4983,13 @@ param(
             return
         }
 
-        if ($Tweak.kind -ne 'Registry') {
-            if ($Tweak.kind -eq 'PowerPlan' -and $entry.extra -and $entry.extra.previousScheme) {
+        # The entry's kind, not the tweak's: 2.1.0 and older saved the power plan as
+        # an action.
+        if ($entry.kind -ne 'Registry') {
+            if ($entry.kind -eq 'PowerPlan' -and $entry.extra -and $entry.extra.previousScheme) {
                 try {
                     & powercfg.exe -setactive $entry.extra.previousScheme | Out-Null
+                    if ($LASTEXITCODE -ne 0) { throw "powercfg exited with code $LASTEXITCODE." }
                     Write-Ok "$($Tweak.name) - restored power scheme $($entry.extra.previousScheme)"
                     $Ctx.Applied++
                 }
@@ -4059,12 +5014,15 @@ param(
         try {
             $createdKeys = [System.Collections.Generic.List[string]]::new()
 
-            foreach ($value in @($entry.values)) {
+            foreach ($snapshot in @($entry.values)) {
+                $value = Find-OriginalValue -Snapshot $snapshot -Tweak $Tweak
                 if ($value.existed) {
-                    Set-RegistryValue -Path $value.path -Name $value.name -Type $value.type -Value $value.value
+                    # Uninstalled since: there is nothing left to put back.
+                    if ((Test-SystemValueType $value.type) -and -not (Get-TweakValueSnapshot -Item $value)) { continue }
+                    Set-TweakValue -Item $value
                 }
                 else {
-                    Remove-RegistryValue -Path $value.path -Name $value.name
+                    Remove-TweakValue -Item $value
                     if (-not $value.keyExisted) { $createdKeys.Add($value.path) }
                 }
             }
@@ -4082,6 +5040,15 @@ param(
         catch {
             Write-Err "$($Tweak.name) - $($_.Exception.Message)"
             $Ctx.Failed++
+        }
+    }
+
+    # Named before the confirmation, so -Apply all cannot slip one of these past.
+    function Write-TweakRisk {
+        param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Tweaks)
+
+        foreach ($tweak in $Tweaks) {
+            if ($tweak.risk -ne 'Safe') { Write-Warn "$($tweak.name) [$($tweak.risk)] - $($tweak.description)" }
         }
     }
 
@@ -4162,6 +5129,7 @@ param(
                 # status column never runs into the name.
                 Write-Line "  $glyph " -Color $color -NoNewline
                 Write-Line $tweak.name.PadRight(46) -Color $(if ($status -eq 'NotApplied') { Get-Color 'Muted' } else { Get-Color 'Text' }) -NoNewline
+                if ($tweak.risk -ne 'Safe') { $label = $label.PadRight(9) + $tweak.risk.ToLowerInvariant() }
                 Write-Line $label -Color $color
             }
         }
@@ -4190,8 +5158,7 @@ param(
     # winget's "nothing to do" results are non-zero exit codes rather than errors.
     $WingetBenignExitCodes = @(
         -1978335135,  # 0x8A150061 package already installed
-        -1978335189,  # 0x8A15002B no applicable upgrade
-        -1978335212   # 0x8A150014 no applicable installer, usually an arch mismatch
+        -1978335189   # 0x8A15002B no applicable upgrade
     )
 
     function Test-WingetAvailable {
@@ -4387,6 +5354,10 @@ param(
 
             $output.Close(); $output = $null
             Clear-InlineLine
+
+            # A dropped connection can end the stream early without an error, and
+            # what comes out of here gets executed.
+            if ($total -gt 0 -and $done -ne $total) { throw "got $done of $total bytes." }
         }
         catch {
             throw "Download failed: $($_.Exception.Message)"
@@ -4549,6 +5520,7 @@ param(
                 $Ctx.Applied++
             }
             else {
+                if ($result.ExitCode -eq -1978335212) { throw "winget has no package with the id $($App.wingetId)." }
                 throw "winget exited with code $($result.ExitCode)."
             }
         }
@@ -6126,8 +7098,8 @@ Add-Type -AssemblyName System.Windows.Forms
                 # page always carries the current one. The pinned URL is only the
                 # fallback for when the page changes shape.
                 PageUrl = 'https://www.nvidia.com/en-us/software/nvidia-app/'
-                Pattern = 'https://us\.download\.nvidia\.com/nvapp/client/[0-9.]+/NVIDIA_app_v[0-9.]+\.exe'
-                DownloadUrl = 'https://us.download.nvidia.com/nvapp/client/11.0.9.251/NVIDIA_app_v11.0.9.251.exe'
+                Pattern = 'https://us\.download\.nvidia\.com/nvapp/client/[0-9.]+/(?:x64/)?NVIDIA_app_v[0-9.]+(?:_x64)?\.exe'
+                DownloadUrl = 'https://us.download.nvidia.com/nvapp/client/11.0.9.603/x64/NVIDIA_app_v11.0.9.603_x64.exe'
                 OpenUrl = 'https://www.nvidia.com/en-us/drivers/'
             }
             [pscustomobject]@{
@@ -9645,7 +10617,7 @@ Add-Type -AssemblyName System.Windows.Forms
     # =============================================================================
     # Interactive menus.
     #
-    # This is what `irm moscovium.win | iex` lands in, so it has to work in a plain
+    # This is what `irm <url> | iex` lands in, so it has to work in a plain
     # console with no arguments. Show-Selector drives every list; when the host
     # cannot read individual keypresses it degrades to a numbered prompt rather than
     # failing.
@@ -10089,12 +11061,13 @@ Add-Type -AssemblyName System.Windows.Forms
             -Label { param($t) $t.name } `
             -Sublabel {
                 param($t)
-                switch ($statuses[$t.name]) {
+                $state = switch ($statuses[$t.name]) {
                     'Applied'    { 'applied' }
                     'Partial'    { 'partial' }
                     'Action'     { 'action' }
-                    default      { '' }
                 }
+                $risk = if ($t.risk -ne 'Safe') { $t.risk.ToLowerInvariant() }
+                @($state, $risk | Where-Object { $_ }) -join ', '
             }
 
         if (-not $result.Confirmed -or $result.Selected.Count -eq 0) { return }
@@ -10110,6 +11083,7 @@ Add-Type -AssemblyName System.Windows.Forms
 
         Write-Banner
         foreach ($tweak in $result.Selected) { Write-Info $tweak.name }
+        if ($mode.Selected[0].Mode -eq 'Apply') { Write-TweakRisk -Tweaks $result.Selected }
 
         if (Confirm-Action "$($mode.Selected[0].Mode) these $($result.Selected.Count) tweak(s)?" -DefaultYes) {
             Invoke-Tweaks -Tweaks $result.Selected -Mode $mode.Selected[0].Mode
@@ -10898,7 +11872,8 @@ Add-Type -AssemblyName System.Windows.Forms
         param(
             [Parameter(Mandatory)]$Monitor,
             [Parameter(Mandatory)][int]$Width,
-            [int]$GraphHeight = 3
+            [int]$GraphHeight = 3,
+            [switch]$CompactCores
         )
 
         $lines = [System.Collections.Generic.List[object]]::new()
@@ -10931,7 +11906,7 @@ Add-Type -AssemblyName System.Windows.Forms
             @(New-TaskMeterSegments -Percent $Monitor.Cpu.Total -Width $meterWidth)
         )))
 
-        foreach ($line in @(New-TaskCoreRows -Monitor $Monitor -Width $Width)) { $lines.Add($line) }
+        foreach ($line in @(New-TaskCoreRows -Monitor $Monitor -Width $Width -Compact:$CompactCores)) { $lines.Add($line) }
         $lines.Add((New-TaskBoxBottom -Width $Width))
 
         return @($lines)
@@ -10940,9 +11915,9 @@ Add-Type -AssemblyName System.Windows.Forms
     # One labelled meter per core, wrapped to the box. Past twelve cores the labels
     # would cost more rows than the process table, so it collapses to a single
     # dot-per-core strip off the graph ramp - dense, but it still shows which cores
-    # are pinned.
+    # are pinned. -Compact forces the strip, for a window too short for the rows.
     function New-TaskCoreRows {
-        param([Parameter(Mandatory)]$Monitor, [Parameter(Mandatory)][int]$Width)
+        param([Parameter(Mandatory)]$Monitor, [Parameter(Mandatory)][int]$Width, [switch]$Compact)
 
         $lines = [System.Collections.Generic.List[object]]::new()
         $cores = @($Monitor.Cpu.Cores)
@@ -10950,7 +11925,7 @@ Add-Type -AssemblyName System.Windows.Forms
 
         $inner = $Width - 2
 
-        if ($cores.Count -gt 12) {
+        if ($Compact -or $cores.Count -gt 12) {
             $content = [System.Collections.Generic.List[object]]::new()
             $content.Add((New-FrameSegment (' {0,2} cores ' -f $cores.Count) (Get-Color 'Muted')))
             foreach ($core in $cores) {
@@ -11206,6 +12181,10 @@ Add-Type -AssemblyName System.Windows.Forms
         # Everything except the process rows: the two boxes above, the process
         # box's own top, header and bottom, and the page chrome.
         $spent = $TaskChromeRows + $cpuBox.Count + $systemBox.Count + 3
+        if ($spent + 3 -gt $ConsoleHeight) {
+            $cpuBox = @(New-TaskCpuBox -Monitor $Monitor -Width $Width -GraphHeight 0 -CompactCores)
+            $spent = $TaskChromeRows + $cpuBox.Count + $systemBox.Count + 3
+        }
         $viewport = [Math]::Max(3, $ConsoleHeight - $spent)
 
         $view = Get-ScrollWindow -Cursor $Cursor -Offset $Offset -Count $Rows.Count -Viewport $viewport
@@ -13305,7 +14284,8 @@ Add-Type -AssemblyName System.Windows.Forms
                     default   { '',        '#FF8B81A8', '#FF150F22' }
                 }
 
-                $row = New-GuiRow -Item $tweak -Primary $tweak.name -Secondary $tweak.description `
+                $detail = if ($tweak.risk -ne 'Safe') { "$($tweak.risk). $($tweak.description)" } else { $tweak.description }
+                $row = New-GuiRow -Item $tweak -Primary $tweak.name -Secondary $detail `
                     -Status $label -StatusBrush $ink -StatusFill $fill
                 $ui.TweakRows.Children.Add($row.Element) | Out-Null
                 $built.Add($row)
@@ -14953,8 +15933,8 @@ Add-Type -AssemblyName System.Windows.Forms
         Write-Line "  v$($Ctx.Version) - Windows debloat and setup toolbox" -Color DarkGray
         Write-Line ''
         Write-Line '  USAGE' -Color White
-        Write-Line '    irm moscovium.win | iex                       interactive menu' -Color Gray
-        Write-Line '    & ([scriptblock]::Create((irm moscovium.win))) -Status' -Color Gray
+        Write-Line "    irm $($Ctx.SourceUrl) | iex" -Color Gray
+        Write-Line "    & ([scriptblock]::Create((irm $($Ctx.SourceUrl)))) -Status" -Color Gray
         Write-Line '    .\moscovium.ps1 -Apply "Disable Telemetry"' -Color Gray
         Write-Line ''
         Write-Line '  TWEAKS' -Color White
@@ -15028,6 +16008,7 @@ Add-Type -AssemblyName System.Windows.Forms
                 Write-Line '  - ' -Color DarkGray -NoNewline
                 Write-Line $tweak.name -Color White
                 Write-Info $tweak.description
+                if ($tweak.risk -ne 'Safe') { Write-Info "risk: $($tweak.risk)" }
 
                 if ($tweak.kind -ne 'Registry') { Write-Info "action: $($tweak.kind) (not reversible)" }
             }
@@ -15201,6 +16182,7 @@ Add-Type -AssemblyName System.Windows.Forms
             Write-UnknownNames -Unknown $resolved.Unknown -Kind 'tweak'
 
             if ($resolved.Matched.Count -gt 0) {
+                Write-TweakRisk -Tweaks $resolved.Matched
                 $proceed = $Ctx.DryRun -or $Ctx.AssumeYes -or
                     (Confirm-Action "Apply $($resolved.Matched.Count) tweak(s)?" -DefaultYes)
                 if ($proceed) { Invoke-Tweaks -Tweaks $resolved.Matched -Mode Apply }
@@ -15355,7 +16337,7 @@ Add-Type -AssemblyName System.Windows.Forms
             Show-MainMenu
         }
 
-        if ($Ctx.Failed -gt 0) { return 1 }
+        if ($Ctx.HadError) { return 1 }
         return 0
     }
 
@@ -15372,8 +16354,11 @@ Add-Type -AssemblyName System.Windows.Forms
     $previousEncoding = Initialize-ConsoleEncoding
 
     try {
-        $exitCode = Invoke-Main -Bound $BoundParameters
-        if ($exitCode -ne 0) { $global:LASTEXITCODE = $exitCode }
+        # Last item only: anything an action leaks to the pipeline comes out first.
+        $exitCode = Invoke-Main -Bound $BoundParameters | Select-Object -Last 1
+        # Always set, or a native tool's harmless code (winget: already installed)
+        # is left behind looking like our failure.
+        $global:LASTEXITCODE = [int]$exitCode
     }
     catch {
         Write-Host ''
@@ -15385,4 +16370,4 @@ Add-Type -AssemblyName System.Windows.Forms
         Restore-ConsoleEncoding -Previous $previousEncoding
     }
 
-} $PSBoundParameters '2.1.0' $SourceUrl 'b491b0561c'
+} $PSBoundParameters '2.1.0' $SourceUrl 'ac3640899e'

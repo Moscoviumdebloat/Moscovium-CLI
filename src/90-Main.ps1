@@ -12,8 +12,8 @@ function Show-Help {
     Write-Line "  v$($Ctx.Version) - Windows debloat and setup toolbox" -Color DarkGray
     Write-Line ''
     Write-Line '  USAGE' -Color White
-    Write-Line '    irm moscovium.win | iex                       interactive menu' -Color Gray
-    Write-Line '    & ([scriptblock]::Create((irm moscovium.win))) -Status' -Color Gray
+    Write-Line "    irm $($Ctx.SourceUrl) | iex" -Color Gray
+    Write-Line "    & ([scriptblock]::Create((irm $($Ctx.SourceUrl)))) -Status" -Color Gray
     Write-Line '    .\moscovium.ps1 -Apply "Disable Telemetry"' -Color Gray
     Write-Line ''
     Write-Line '  TWEAKS' -Color White
@@ -87,6 +87,7 @@ function Show-TweakCatalog {
             Write-Line '  - ' -Color DarkGray -NoNewline
             Write-Line $tweak.name -Color White
             Write-Info $tweak.description
+            if ($tweak.risk -ne 'Safe') { Write-Info "risk: $($tweak.risk)" }
 
             if ($tweak.kind -ne 'Registry') { Write-Info "action: $($tweak.kind) (not reversible)" }
         }
@@ -260,6 +261,7 @@ function Invoke-Main {
         Write-UnknownNames -Unknown $resolved.Unknown -Kind 'tweak'
 
         if ($resolved.Matched.Count -gt 0) {
+            Write-TweakRisk -Tweaks $resolved.Matched
             $proceed = $Ctx.DryRun -or $Ctx.AssumeYes -or
                 (Confirm-Action "Apply $($resolved.Matched.Count) tweak(s)?" -DefaultYes)
             if ($proceed) { Invoke-Tweaks -Tweaks $resolved.Matched -Mode Apply }
@@ -414,6 +416,6 @@ function Invoke-Main {
         Show-MainMenu
     }
 
-    if ($Ctx.Failed -gt 0) { return 1 }
+    if ($Ctx.HadError) { return 1 }
     return 0
 }

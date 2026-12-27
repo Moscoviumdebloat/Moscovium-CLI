@@ -26,7 +26,7 @@ which ships with Windows, is enough.
 | **Mouse** | The Pointer Options tab: pointer speed, acceleration, snap-to, trails, hide-while-typing, CTRL highlight - applied live, plus a raw-input preset. |
 | **Package managers** | Install Chocolatey or Scoop from their own install scripts, with winget status alongside. |
 | **Customization** | The desktop app's shell replacements - Open-Shell, Nilesoft Shell, StartAllBack, ExplorerPatcher - each fetched from its vendor's current release. |
-| **40 tweaks** | Privacy & telemetry, Explorer & taskbar, gaming & performance, hardware, advanced. Applied, reverted, or reported on. |
+| **60 tweaks** | Privacy & telemetry, AI features, Explorer & taskbar, gaming & performance, hardware, advanced. Applied, reverted, or reported on, with a label on the ones that carry a tradeoff. |
 | **127 apps** | The full curated winget catalog, plus direct-download and archive installers, across 8 categories. |
 | **16 toolbox actions** | WinUtil, Win11Debloat, Windows Update policy, TCP autotuning, dynamic tick, CPU priority, and the classic control panels - each on its own, when you do not want the whole box. |
 | **6 guides** | The manual walkthroughs - BIOS, GPU control panels, network - that no tool can do for you. |
@@ -36,8 +36,8 @@ which ships with Windows, is enough.
 | **Profiles** | Setup checklists, interchangeable with the desktop app's. |
 | **Two front-ends** | The same engine drives a terminal UI and a window. `-Gui` opens the window. |
 
-Everything in the tweak and app catalogs is generated directly from the GUI's C#
-source, so the two stay in step. See [Keeping up with the GUI](#keeping-up-with-the-gui).
+The app catalog and 40 of the tweaks are generated from the GUI's C# source. The
+rest, plus corrections and risk labels, are in `data/tweaks-extra.json`. See [Keeping up with the GUI](#keeping-up-with-the-gui).
 
 ## Two things the desktop app does not do
 
@@ -46,16 +46,17 @@ registry value it is about to touch — the old value and type, or the fact that
 it did not exist, or that its key did not exist. That snapshot goes to
 `%LOCALAPPDATA%\Moscovium\backups\`, and `-Revert` replays it: old values
 restored, values it introduced deleted, and keys it created removed if they end
-up empty again.
+up empty again. Applying a tweak twice is safe: `-Revert` looks past values
+Moscovium wrote itself and restores the original.
 
 ```powershell
 .\moscovium.ps1 -Apply "Dark Theme"
 .\moscovium.ps1 -Revert "Dark Theme"     # exactly back to how it was
 ```
 
-The four action tweaks — Disk Cleanup, Remove Temp Files, Create Restore Point —
-are one-shot and say so. High Performance Power Plan is the exception: it records
-the previously active scheme, so it does revert.
+Services, scheduled tasks, power settings and power plans revert the same way.
+The three action tweaks — Disk Cleanup, Remove Temp Files, Create Restore Point —
+are one-shot and say so.
 
 **Dry run.** `-DryRun` prints every registry write it would make, then makes
 none of them.
@@ -449,7 +450,7 @@ saved in the GUI runs here and vice versa.
   |_|  |_| \___/ |___/ \___| \___/   \_/   |_| \__,_||_| |_| |_|
 
   ──────────────────────────────────────────────────────────────────────────────
-  v2.1.0   ·   40 tweaks   ·   127 apps   ·   ● elevated
+  v2.1.0   ·   60 tweaks   ·   127 apps   ·   ● elevated
   ──────────────────────────────────────────────────────────────────────────────
 
   ─── Privacy & Telemetry ────────────────────────────────────────────────── 6/7
@@ -493,6 +494,7 @@ src/              function libraries, concatenated in name order
   01-Catalog      catalog loading and name resolution
   05-Theme        terminal capabilities, glyphs, rules, progress
   10-Registry     registry read/write, snapshots, backups
+  15-System       services, tasks, power settings as tweak values
   20-Tweaks       apply, revert, status
   30-Apps         winget, download, zip and script installs
   40-Toolbox      one-shot actions
@@ -518,7 +520,7 @@ deploy/           Cloudflare Worker for the short irm URL
 
 ### Why a bundle
 
-`irm <url> | iex` has nowhere to put a second file, so everything — the two JSON
+`irm <url> | iex` has nowhere to put a second file, so everything — the JSON
 catalogs included — is embedded in one script.
 
 `iex` also runs its input in the **caller's** scope. A bare concatenation would
@@ -538,8 +540,16 @@ leaves nothing behind. There is a test for it.
 The suite covers catalog integrity, name resolution, the registry engine, the
 apply/revert round-trip, the theme, menu geometry, profiles, the GUI and the
 bundle itself. The registry tests write only to
-`HKCU\Software\MoscoviumCliTest`, which they create and remove; no real system
+`HKCU\Software\MoscoviumCliTest-<pid>`, which they create and remove; no real system
 setting is touched.
+
+Most of the time goes on the GUI section. To run the same tests in two terminals
+at once, keep these three together - they share WPF and the live mouse settings:
+
+```powershell
+./tests/Run-Tests.ps1 -Section GUI,'Window chrome',Mouse
+./tests/Run-Tests.ps1 -ExcludeSection GUI,'Window chrome',Mouse
+```
 
 Two things to expect while it runs:
 
@@ -564,7 +574,9 @@ after the GUI's catalogs change:
 ./tests/Run-Tests.ps1
 ```
 
-The generated files record which GUI commit they came from.
+The generated files record which GUI commit they came from. `data/tweaks-extra.json`
+is hand-written and never regenerated; a tweak there replaces a generated one of
+the same name.
 
 ## What came across from the desktop app
 

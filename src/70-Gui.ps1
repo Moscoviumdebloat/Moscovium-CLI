@@ -407,7 +407,8 @@ function Update-GuiTweakRow {
                 default   { '',        '#FF8B81A8', '#FF150F22' }
             }
 
-            $row = New-GuiRow -Item $tweak -Primary $tweak.name -Secondary $tweak.description `
+            $detail = if ($tweak.risk -ne 'Safe') { "$($tweak.risk). $($tweak.description)" } else { $tweak.description }
+            $row = New-GuiRow -Item $tweak -Primary $tweak.name -Secondary $detail `
                 -Status $label -StatusBrush $ink -StatusFill $fill
             $ui.TweakRows.Children.Add($row.Element) | Out-Null
             $built.Add($row)

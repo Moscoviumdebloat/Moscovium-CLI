@@ -135,8 +135,8 @@ function Get-DriverSources {
             # page always carries the current one. The pinned URL is only the
             # fallback for when the page changes shape.
             PageUrl = 'https://www.nvidia.com/en-us/software/nvidia-app/'
-            Pattern = 'https://us\.download\.nvidia\.com/nvapp/client/[0-9.]+/NVIDIA_app_v[0-9.]+\.exe'
-            DownloadUrl = 'https://us.download.nvidia.com/nvapp/client/11.0.9.251/NVIDIA_app_v11.0.9.251.exe'
+            Pattern = 'https://us\.download\.nvidia\.com/nvapp/client/[0-9.]+/(?:x64/)?NVIDIA_app_v[0-9.]+(?:_x64)?\.exe'
+            DownloadUrl = 'https://us.download.nvidia.com/nvapp/client/11.0.9.603/x64/NVIDIA_app_v11.0.9.603_x64.exe'
             OpenUrl = 'https://www.nvidia.com/en-us/drivers/'
         }
         [pscustomobject]@{

@@ -4,21 +4,33 @@
 
 .DESCRIPTION
     Dot-sources the src/ function libraries and exercises them directly. The
-    registry tests write only under HKCU\Software\MoscoviumCliTest, a scratch key
+    registry tests write only under HKCU\Software\MoscoviumCliTest-<pid>, a scratch key
     created and removed by the suite; no real system setting is ever touched.
+
+.PARAMETER Section
+    Only run sections matching these wildcards. Parts can run side by side, but
+    keep GUI, Window chrome and Mouse in the same one: they share WPF, and Mouse
+    briefly changes the live pointer settings that GUI reads.
+
+.PARAMETER ExcludeSection
+    Run everything except sections matching these wildcards.
 
 .EXAMPLE
     ./tests/Run-Tests.ps1
+
+.EXAMPLE
+    ./tests/Run-Tests.ps1 -Section GUI
 #>
 
 [CmdletBinding()]
-param()
+param([string[]]$Section = @('*'), [string[]]$ExcludeSection = @())
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
-$TestKey  = 'HKEY_CURRENT_USER\Software\MoscoviumCliTest'
+# Per process, so two runs at once do not delete each other's key.
+$TestKey  = "HKEY_CURRENT_USER\Software\MoscoviumCliTest-$PID"
 
 $script:Passed = 0
 $script:Failed = 0
@@ -26,6 +38,8 @@ $script:Failures = [System.Collections.Generic.List[string]]::new()
 
 function Test-Case {
     param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][scriptblock]$Body)
+
+    if (-not $script:SectionSelected) { return }
 
     try {
         & $Body
@@ -54,6 +68,9 @@ function Assert-True {
 
 function Write-Section {
     param([string]$Title)
+    $script:SectionSelected = [bool]($Section | Where-Object { $Title -like $_ }) -and
+        -not ($ExcludeSection | Where-Object { $Title -like $_ })
+    if (-not $script:SectionSelected) { return }
     Write-Host ''
     Write-Host "  $Title" -ForegroundColor Cyan
 }
@@ -75,7 +92,7 @@ Initialize-State
 
 function Remove-TestKey {
     $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey('CurrentUser', 'Registry64')
-    try { $base.DeleteSubKeyTree('Software\MoscoviumCliTest', $false) } catch { }
+    try { $base.DeleteSubKeyTree("Software\MoscoviumCliTest-$PID", $false) } catch { }
     finally { $base.Dispose() }
 }
 
@@ -94,7 +111,7 @@ Test-Case 'catalog loads tweaks and apps' {
 }
 
 Test-Case 'every tweak has a name, category and known kind' {
-    $kinds = @('Registry', 'PowerPlan', 'RestorePoint', 'CleanDisk', 'CleanTemp')
+    $kinds = @('Registry', 'RestorePoint', 'CleanDisk', 'CleanTemp')
     foreach ($tweak in $Ctx.Tweaks) {
         Assert-True ([bool]$tweak.name) 'tweak with no name'
         Assert-True ($Ctx.TweakCategories -contains $tweak.category) "unknown category '$($tweak.category)' on '$($tweak.name)'"
@@ -110,10 +127,35 @@ Test-Case 'tweak names are unique' {
 Test-Case 'every registry value parses to a supported hive and type' {
     foreach ($tweak in $Ctx.Tweaks) {
         foreach ($value in @($tweak.registry)) {
+            if (Test-SystemValueType $value.type) { continue }
             $null = Resolve-RegistryPath -FullPath $value.path
             $null = ConvertTo-RegistryValueKind -Type $value.type
         }
     }
+}
+
+Test-Case 'every tweak has a known risk label' {
+    foreach ($tweak in $Ctx.Tweaks) {
+        Assert-True ($tweak.risk -in @('Safe', 'Situational', 'Security risk', 'Experimental')) "'$($tweak.name)' has risk '$($tweak.risk)'"
+    }
+    foreach ($name in @('Disable CPU Mitigations', 'Disable Memory Integrity (HVCI)')) {
+        Assert-Equal 'Security risk' ($Ctx.Tweaks | Where-Object { $_.name -eq $name }).risk $name
+    }
+}
+
+Test-Case 'Control Panel values are written as strings' {
+    # Windows stores these as REG_SZ and ignores a DWORD.
+    foreach ($tweak in $Ctx.Tweaks) {
+        foreach ($value in @($tweak.registry)) {
+            if ($value.path -like 'HKEY_CURRENT_USER\Control Panel\*') { Assert-Equal 'String' $value.type "$($tweak.name): $($value.name)" }
+        }
+    }
+}
+
+Test-Case 'the generated catalog and the extras both load' {
+    $generated = @((Get-Content -LiteralPath (Join-Path $RepoRoot 'data/tweaks.json') -Raw | ConvertFrom-Json).tweaks)
+    foreach ($tweak in $generated) { Assert-True ($Ctx.Tweaks.name -contains $tweak.name) "'$($tweak.name)' was lost in the merge" }
+    Assert-True ($Ctx.Tweaks.Count -gt $generated.Count) 'no extra tweaks were added'
 }
 
 Test-Case 'registry tweaks carry at least one value' {
@@ -334,6 +376,189 @@ Test-Case 'revert restores prior values, deletes new ones, and drops created key
 
     # Key we created is gone entirely.
     Assert-Equal $false (Get-RegistryValueSnapshot -Path "$TestKey\Made\Up" -Name 'Deep').keyExisted
+}
+
+Test-Case 'applying twice still reverts to the original' {
+    Invoke-TweakApply -Tweak $roundTrip -BackupRecord (New-BackupRecord)
+    Start-Sleep -Milliseconds 5   # a second run gets its own snapshot file
+    Invoke-TweakApply -Tweak $roundTrip -BackupRecord (New-BackupRecord)
+    Invoke-TweakRevert -Tweak $roundTrip
+
+    Assert-Equal 7 (Get-RegistryValueSnapshot -Path $TestKey -Name 'Existing').value
+    Assert-Equal $false (Get-RegistryValueSnapshot -Path $TestKey -Name 'Fresh').existed
+    Assert-Equal $false (Get-RegistryValueSnapshot -Path "$TestKey\Made\Up" -Name 'Deep').keyExisted
+}
+
+Test-Case 'two tweaks sharing a value both revert to the original' {
+    $pair = foreach ($spec in @(@('Shared A', 32), @('Shared B', 1))) {
+        [pscustomobject]@{
+            name = $spec[0]; description = 'test only'; category = 'Advanced'; kind = 'Registry'
+            registry = @([pscustomobject]@{ path = $TestKey; name = 'Shared'; type = 'DWord'; value = $spec[1] })
+        }
+    }
+
+    $catalog = $Ctx.Tweaks
+    $Ctx.Tweaks = @($catalog) + @($pair)
+    try {
+        $record = New-BackupRecord
+        foreach ($tweak in $pair) { Invoke-TweakApply -Tweak $tweak -BackupRecord $record }
+        foreach ($tweak in $pair) { Invoke-TweakRevert -Tweak $tweak }
+    }
+    finally { $Ctx.Tweaks = $catalog }
+
+    Assert-Equal $false (Get-RegistryValueSnapshot -Path $TestKey -Name 'Shared').existed
+}
+
+Test-Case 'a value the user already had is left alone by revert' {
+    Set-RegistryValue -Path $TestKey -Name 'Mine' -Type 'DWord' -Value 1
+    $tweak = [pscustomobject]@{
+        name = 'Already Mine'; description = 'test only'; category = 'Advanced'; kind = 'Registry'
+        registry = @([pscustomobject]@{ path = $TestKey; name = 'Mine'; type = 'DWord'; value = 1 })
+    }
+    Invoke-TweakApply -Tweak $tweak -BackupRecord (New-BackupRecord)
+    Invoke-TweakRevert -Tweak $tweak
+    Assert-Equal 1 (Get-RegistryValueSnapshot -Path $TestKey -Name 'Mine').value
+}
+
+Test-Case 'the undo snapshot is on disk before the first write' {
+    $tweak = [pscustomobject]@{
+        name = 'Fails Midway'; description = 'test only'; category = 'Advanced'; kind = 'Registry'
+        registry = @([pscustomobject]@{ path = $TestKey; name = 'Half'; type = 'DWord'; value = 'not a number' })
+    }
+    Invoke-TweakApply -Tweak $tweak -BackupRecord (New-BackupRecord)
+    $Ctx.Failed = 0
+    Assert-True ($null -ne (Find-TweakBackup -TweakName 'Fails Midway')) 'no snapshot was saved'
+}
+
+Test-Case 'binary, multi-string and expandable values survive a JSON round-trip' {
+    $cases = @(
+        @{ Name = 'Bin';    Type = 'Binary';       Value = [byte[]](1, 0, 255) }
+        @{ Name = 'Bin1';   Type = 'Binary';       Value = [byte[]](7) }
+        @{ Name = 'Multi';  Type = 'MultiString';  Value = [string[]]('a', 'b c') }
+        @{ Name = 'Expand'; Type = 'ExpandString'; Value = '%USERPROFILE%\x' }
+    )
+    foreach ($case in $cases) {
+        Set-RegistryValue -Path $TestKey -Name $case.Name -Type $case.Type -Value $case.Value
+        $saved = Get-RegistryValueSnapshot -Path $TestKey -Name $case.Name | ConvertTo-Json -Depth 10 | ConvertFrom-Json
+
+        Remove-RegistryValue -Path $TestKey -Name $case.Name
+        Set-RegistryValue -Path $TestKey -Name $case.Name -Type $saved.type -Value $saved.value
+
+        $after = Get-RegistryValueSnapshot -Path $TestKey -Name $case.Name
+        Assert-Equal $case.Type $after.type
+        Assert-Equal ($case.Value -join '|') ($after.value -join '|')
+    }
+}
+
+Test-Case 'the right number with the wrong type is not reported as applied' {
+    Set-RegistryValue -Path $TestKey -Name 'Typed' -Type 'DWord' -Value 0
+    Assert-Equal $false (Test-RegistryValueApplied -Desired ([pscustomobject]@{ path = $TestKey; name = 'Typed'; type = 'String'; value = '0' }))
+}
+
+Test-Case 'a packed DirectX setting changes one key and restores it' {
+    $realKey = $DirectXKey
+    $DirectXKey = $TestKey
+    try {
+        Set-RegistryValue -Path $TestKey -Name 'Packed' -Type 'String' -Value 'VRROptimizeEnable=0;'
+        $tweak = [pscustomobject]@{
+            name = 'Packed Tweak'; description = 'test only'; category = 'Advanced'; kind = 'Registry'
+            registry = @([pscustomobject]@{ path = 'Packed'; name = 'SwapEffectUpgradeEnable'; type = 'DirectX'; value = '1' })
+        }
+
+        Invoke-TweakApply -Tweak $tweak -BackupRecord (New-BackupRecord)
+        Assert-Equal 'VRROptimizeEnable=0;SwapEffectUpgradeEnable=1;' (Get-RegistryValueSnapshot -Path $TestKey -Name 'Packed').value
+        Assert-Equal 'Applied' (Get-TweakStatus -Tweak $tweak)
+
+        Invoke-TweakRevert -Tweak $tweak
+        Assert-Equal 'VRROptimizeEnable=0;' (Get-RegistryValueSnapshot -Path $TestKey -Name 'Packed').value
+    }
+    finally { $DirectXKey = $realKey }
+}
+
+Test-Case 'services, tasks and power settings read back, and missing ones are skipped' {
+    # Read-only: changing these needs administrator.
+    Assert-True ((Get-TweakValueSnapshot -Item ([pscustomobject]@{ path = 'Winmgmt'; name = 'StartType'; type = 'Service' })).value -in @('auto', 'demand')) 'could not read a service'
+    Assert-True ((Get-TweakValueSnapshot -Item ([pscustomobject]@{ path = 'ActivePowerPlan'; name = ''; type = 'PowerPlan' })).value -match '^[0-9a-f-]{36}$') 'could not read the power plan'
+
+    $usb = Get-TweakValueSnapshot -Item ([pscustomobject]@{ path = '2a737441-1930-4402-8d77-b2bebba308a3\48e6b7a6-50f5-4782-a5d4-53bb8f07e226'; name = 'AC'; type = 'PowerSetting' })
+    if ($usb) {
+        Assert-True ($usb.value -in @(0, 1)) "USB suspend read as $($usb.value)"
+        Assert-True ([bool]$usb.scheme) 'the power plan was not recorded'
+    }
+
+    $missing = [pscustomobject]@{
+        name = 'Not Here'; description = 'test only'; category = 'Advanced'; kind = 'Registry'
+        registry = @(
+            [pscustomobject]@{ path = 'MoscoviumNoSuchService'; name = 'StartType'; type = 'Service'; value = 'disabled' }
+            [pscustomobject]@{ path = '\Moscovium\NoSuchTask'; name = 'State'; type = 'Task'; value = 'Disabled' }
+        )
+    }
+    Assert-Equal 'Unknown' (Get-TweakStatus -Tweak $missing)
+
+    $wasAdmin = $Ctx.IsAdmin
+    $Ctx.IsAdmin = $true; $Ctx.Failed = 0; $Ctx.Skipped = 0
+    try { Invoke-TweakApply -Tweak $missing -BackupRecord (New-BackupRecord) }
+    finally { $Ctx.IsAdmin = $wasAdmin }
+    Assert-Equal 0 $Ctx.Failed
+    Assert-Equal 1 $Ctx.Skipped
+}
+
+Test-Case 'a power setting reverts on the plan it was changed on' {
+    # Stands in for powercfg: functions win over programs, so nothing real runs.
+    $fake = @{ active = '11111111-1111-1111-1111-111111111111'; ac = @{} }
+    $fake.ac['11111111-1111-1111-1111-111111111111'] = 2
+    $fake.ac['22222222-2222-2222-2222-222222222222'] = 1
+    function powercfg.exe {
+        $global:LASTEXITCODE = 0
+        switch ($args[0]) {
+            '/getactivescheme'  { "Plan: $($fake.active)" }
+            '/qh'               { 'AC: 0x{0:x8}' -f $fake.ac[$args[1]]; 'DC: 0x00000007' }
+            '/setacvalueindex'  { $fake.ac[$args[1]] = [int]$args[4] }
+            '/setactive'        { $fake.active = $args[1] }
+            default             { throw "unexpected powercfg $args" }
+        }
+    }
+
+    $tweak = [pscustomobject]@{
+        name = 'Fake Power'; description = 'test only'; category = 'Advanced'; kind = 'Registry'
+        registry = @([pscustomobject]@{ path = 'sub\setting'; name = 'AC'; type = 'PowerSetting'; value = 0 })
+    }
+
+    $wasAdmin = $Ctx.IsAdmin
+    $Ctx.IsAdmin = $true; $Ctx.Failed = 0
+    try {
+        Invoke-TweakApply -Tweak $tweak -BackupRecord (New-BackupRecord)
+        Assert-Equal 0 $fake.ac['11111111-1111-1111-1111-111111111111']
+        $fake.active = '22222222-2222-2222-2222-222222222222'
+        Invoke-TweakRevert -Tweak $tweak
+    }
+    finally { $Ctx.IsAdmin = $wasAdmin }
+
+    Assert-Equal 0 $Ctx.Failed
+    Assert-Equal 2 $fake.ac['11111111-1111-1111-1111-111111111111'] 'the changed plan was not restored'
+    Assert-Equal 1 $fake.ac['22222222-2222-2222-2222-222222222222'] 'the other plan was touched'
+    Assert-Equal '22222222-2222-2222-2222-222222222222' $fake.active 'reverting switched plans'
+}
+
+if ($env:GITHUB_ACTIONS -and $Ctx.IsAdmin) {
+    # For real, on a machine that is thrown away afterwards. Never on a PC
+    # someone uses.
+    Test-Case 'service, task and power tweaks apply and revert for real' {
+        foreach ($tweak in $Ctx.Tweaks) {
+            $items = @($tweak.registry | Where-Object { (Test-SystemValueType $_.type) -and (Get-TweakValueSnapshot -Item $_) })
+            if ($items.Count -eq 0) { continue }
+
+            $before = @($items | ForEach-Object { [string](Get-TweakValueSnapshot -Item $_).value }) -join '|'
+            $Ctx.Failed = 0
+            Invoke-TweakApply -Tweak $tweak -BackupRecord (New-BackupRecord)
+            Assert-Equal 0 $Ctx.Failed "$($tweak.name) failed to apply"
+            Assert-Equal 'Applied' (Get-TweakStatus -Tweak $tweak) $tweak.name
+
+            Invoke-TweakRevert -Tweak $tweak
+            Assert-Equal 0 $Ctx.Failed "$($tweak.name) failed to revert"
+            Assert-Equal $before (@($items | ForEach-Object { [string](Get-TweakValueSnapshot -Item $_).value }) -join '|') $tweak.name
+        }
+    }
 }
 
 Test-Case 'dry run changes nothing' {
@@ -742,6 +967,28 @@ Test-Case 'profile round-trips through save and load' {
     Assert-Equal '7zip.7zip' @(Get-ProfileProperty -SetupProfile $loaded -Name 'WingetApps')[0]
     Assert-Equal $true  (Get-ProfileProperty -SetupProfile $loaded -Name 'UpgradeAllApps')
     Assert-Equal $false (Get-ProfileProperty -SetupProfile $loaded -Name 'RunWindowsUpdate')
+}
+
+Test-Case 'an elevated relaunch keeps the working directory' {
+    Push-Location -LiteralPath $Ctx.StateDir
+    try { $command = Get-RelaunchCommand -BoundParameters @{ Profile = '.\setup.json' } }
+    finally { Pop-Location }
+    Assert-True ($command.StartsWith("Set-Location -LiteralPath '$($Ctx.StateDir)'; & ")) $command
+}
+
+Test-Case 'a failure still sets the exit code after the summary resets the counters' {
+    $Ctx.HadError = $false
+    Write-Err 'expected by this test'
+    $Ctx.Failed = 1
+    Write-RunSummary
+    Assert-Equal 0 $Ctx.Failed
+    Assert-Equal 1 (Invoke-Main -Bound @{ NoBanner = $true; List = @('categories') } | Select-Object -Last 1)
+    $Ctx.HadError = $false
+}
+
+Test-Case 'winget not finding a package is not reported as installed' {
+    # 0x8A150014, NO_APPLICATIONS_FOUND.
+    Assert-True ($WingetBenignExitCodes -notcontains -1978335212) 'a missing package counts as success'
 }
 
 Test-Case 'profile property lookup is case-insensitive' {

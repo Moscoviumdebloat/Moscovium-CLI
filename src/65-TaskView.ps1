@@ -244,7 +244,8 @@ function New-TaskCpuBox {
     param(
         [Parameter(Mandatory)]$Monitor,
         [Parameter(Mandatory)][int]$Width,
-        [int]$GraphHeight = 3
+        [int]$GraphHeight = 3,
+        [switch]$CompactCores
     )
 
     $lines = [System.Collections.Generic.List[object]]::new()
@@ -277,7 +278,7 @@ function New-TaskCpuBox {
         @(New-TaskMeterSegments -Percent $Monitor.Cpu.Total -Width $meterWidth)
     )))
 
-    foreach ($line in @(New-TaskCoreRows -Monitor $Monitor -Width $Width)) { $lines.Add($line) }
+    foreach ($line in @(New-TaskCoreRows -Monitor $Monitor -Width $Width -Compact:$CompactCores)) { $lines.Add($line) }
     $lines.Add((New-TaskBoxBottom -Width $Width))
 
     return @($lines)
@@ -286,9 +287,9 @@ function New-TaskCpuBox {
 # One labelled meter per core, wrapped to the box. Past twelve cores the labels
 # would cost more rows than the process table, so it collapses to a single
 # dot-per-core strip off the graph ramp - dense, but it still shows which cores
-# are pinned.
+# are pinned. -Compact forces the strip, for a window too short for the rows.
 function New-TaskCoreRows {
-    param([Parameter(Mandatory)]$Monitor, [Parameter(Mandatory)][int]$Width)
+    param([Parameter(Mandatory)]$Monitor, [Parameter(Mandatory)][int]$Width, [switch]$Compact)
 
     $lines = [System.Collections.Generic.List[object]]::new()
     $cores = @($Monitor.Cpu.Cores)
@@ -296,7 +297,7 @@ function New-TaskCoreRows {
 
     $inner = $Width - 2
 
-    if ($cores.Count -gt 12) {
+    if ($Compact -or $cores.Count -gt 12) {
         $content = [System.Collections.Generic.List[object]]::new()
         $content.Add((New-FrameSegment (' {0,2} cores ' -f $cores.Count) (Get-Color 'Muted')))
         foreach ($core in $cores) {
@@ -552,6 +553,10 @@ function New-TaskFrame {
     # Everything except the process rows: the two boxes above, the process
     # box's own top, header and bottom, and the page chrome.
     $spent = $TaskChromeRows + $cpuBox.Count + $systemBox.Count + 3
+    if ($spent + 3 -gt $ConsoleHeight) {
+        $cpuBox = @(New-TaskCpuBox -Monitor $Monitor -Width $Width -GraphHeight 0 -CompactCores)
+        $spent = $TaskChromeRows + $cpuBox.Count + $systemBox.Count + 3
+    }
     $viewport = [Math]::Max(3, $ConsoleHeight - $spent)
 
     $view = Get-ScrollWindow -Cursor $Cursor -Offset $Offset -Count $Rows.Count -Viewport $viewport

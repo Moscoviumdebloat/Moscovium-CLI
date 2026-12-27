@@ -1,7 +1,7 @@
 # =============================================================================
 # Interactive menus.
 #
-# This is what `irm moscovium.win | iex` lands in, so it has to work in a plain
+# This is what `irm <url> | iex` lands in, so it has to work in a plain
 # console with no arguments. Show-Selector drives every list; when the host
 # cannot read individual keypresses it degrades to a numbered prompt rather than
 # failing.
@@ -445,12 +445,13 @@ function Show-TweakMenu {
         -Label { param($t) $t.name } `
         -Sublabel {
             param($t)
-            switch ($statuses[$t.name]) {
+            $state = switch ($statuses[$t.name]) {
                 'Applied'    { 'applied' }
                 'Partial'    { 'partial' }
                 'Action'     { 'action' }
-                default      { '' }
             }
+            $risk = if ($t.risk -ne 'Safe') { $t.risk.ToLowerInvariant() }
+            @($state, $risk | Where-Object { $_ }) -join ', '
         }
 
     if (-not $result.Confirmed -or $result.Selected.Count -eq 0) { return }
@@ -466,6 +467,7 @@ function Show-TweakMenu {
 
     Write-Banner
     foreach ($tweak in $result.Selected) { Write-Info $tweak.name }
+    if ($mode.Selected[0].Mode -eq 'Apply') { Write-TweakRisk -Tweaks $result.Selected }
 
     if (Confirm-Action "$($mode.Selected[0].Mode) these $($result.Selected.Count) tweak(s)?" -DefaultYes) {
         Invoke-Tweaks -Tweaks $result.Selected -Mode $mode.Selected[0].Mode
