@@ -96,7 +96,13 @@ function Invoke-GuiRelaunch {
     if ($needsSta)   { $reasons += 'an STA thread' }
     Write-Step ("Reopening the GUI with " + ($reasons -join ' and '))
 
-    $command = Get-RelaunchCommand -BoundParameters $BoundParameters
+    # Opened from the menu there are no parameters to replay, and the new process
+    # would show the menu again instead of the window.
+    $forward = @{} + $BoundParameters
+    $forward['Gui'] = $true
+    if ($Ctx.DryRun) { $forward['DryRun'] = $true }
+
+    $command = Get-RelaunchCommand -BoundParameters $forward
     # Always the 5.1 host: it is STA by default and always present.
     $host51 = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 

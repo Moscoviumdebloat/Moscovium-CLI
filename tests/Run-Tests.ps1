@@ -3255,6 +3255,20 @@ Test-Case 'the bundle embeds the XAML' {
     Assert-True ($bundle -match 'EmbeddedGuiXaml = @''') 'the XAML placeholder was not replaced'
 }
 
+Test-Case 'opening the window from the menu relaunches into the window' {
+    $wasAdmin = $Ctx.IsAdmin; $wasDryRun = $Ctx.DryRun
+    $script:relaunched = $null
+    function Test-StaApartment { $false }
+    function Start-Process { param($FilePath, $ArgumentList, $Verb, $ErrorAction) $script:relaunched = [string]$ArgumentList[-1] }
+    try {
+        $Ctx.IsAdmin = $true; $Ctx.DryRun = $true
+        Assert-True (Invoke-GuiRelaunch) 'did not relaunch'
+    }
+    finally { $Ctx.IsAdmin = $wasAdmin; $Ctx.DryRun = $wasDryRun }
+    Assert-True ($script:relaunched -match '-Gui:\$True') $script:relaunched
+    Assert-True ($script:relaunched -match '-DryRun:\$True') $script:relaunched
+}
+
 Test-Case 'a sink redirects every kind of engine output' {
     # This is what makes the GUI a second front-end rather than a second
     # implementation: the engine writes the same way, the sink catches it.
@@ -3656,6 +3670,13 @@ Test-Case 'bundle parses cleanly' {
     $errors = $null
     [void][Management.Automation.Language.Parser]::ParseFile((Join-Path $RepoRoot 'moscovium.ps1'), [ref]$null, [ref]$errors)
     Assert-Equal 0 @($errors).Count "$(@($errors).Count) parse error(s)"
+}
+
+Test-Case 'the parameters survive irm | iex' {
+    # iex checks attributes such as ValidateSet against the empty default, which
+    # a normal run does not, and stops before the first line of the script.
+    $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $RepoRoot 'moscovium.ps1'), [ref]$null, [ref]$null)
+    Assert-Equal 'started' (& { Invoke-Expression "$($ast.ParamBlock.Extent.Text)`n'started'" })
 }
 
 Test-Case 'bundle has no BOM' {
