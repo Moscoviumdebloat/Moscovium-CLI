@@ -26,9 +26,10 @@ which ships with Windows, is enough.
 | **Mouse** | The Pointer Options tab: pointer speed, acceleration, snap-to, trails, hide-while-typing, CTRL highlight - applied live, plus a raw-input preset. |
 | **Package managers** | Install Chocolatey or Scoop from their own install scripts, with winget status alongside. |
 | **Customization** | The desktop app's shell replacements - Open-Shell, Nilesoft Shell, StartAllBack, ExplorerPatcher - each fetched from its vendor's current release. |
-| **60 tweaks** | Privacy & telemetry, AI features, Explorer & taskbar, gaming & performance, hardware, advanced. Applied, reverted, or reported on, with a label on the ones that carry a tradeoff. |
+| **67 tweaks** | Privacy & telemetry, AI features, Explorer & taskbar, gaming & performance, hardware, advanced. Applied, reverted, or reported on, with a label on the ones that carry a tradeoff. |
 | **127 apps** | The full curated winget catalog, plus direct-download and archive installers, across 8 categories. |
-| **16 toolbox actions** | WinUtil, Win11Debloat, Windows Update policy, TCP autotuning, dynamic tick, CPU priority, and the classic control panels - each on its own, when you do not want the whole box. |
+| **36 toolbox actions** | A hardware scan, five presets, a before/after benchmark, DNS, cleanup, WinUtil, Win11Debloat, Windows Update policy, TCP autotuning, dynamic tick, CPU priority, and the classic control panels - each on its own, when you do not want the whole box. |
+| **Startup and Windows apps** | Turn startup apps on and off as Task Manager does, and remove or bring back preinstalled Windows apps. |
 | **6 guides** | The manual walkthroughs - BIOS, GPU control panels, network - that no tool can do for you. |
 | **App store** | Community releases from the Moscovium dev orgs on GitHub. |
 | **Personalise** | The desktop app's six cursor packs, fetched on demand, plus your own, and wallpaper. |
@@ -412,6 +413,30 @@ The individual actions, for when you want fewer than all six.
 .\moscovium.ps1 -Toolbox network-better
 ```
 
+Find out what fits the PC, measure, apply, restart and measure again:
+
+```powershell
+.\moscovium.ps1 -Toolbox scan              # reads the hardware, changes nothing
+.\moscovium.ps1 -Toolbox benchmark
+.\moscovium.ps1 -Toolbox preset-gaming     # or safe, laptop, lowend, privacy
+```
+
+DNS changes remember what you had (`dns-restore`), and every `clean-*` action
+shows the size and asks before deleting. Deleted files are not recoverable.
+
+### Startup and Windows apps
+
+```powershell
+.\moscovium.ps1 -Startup
+.\moscovium.ps1 -DisableStartup Discord
+.\moscovium.ps1 -List removable
+.\moscovium.ps1 -RemoveApp News,Weather
+.\moscovium.ps1 -RestoreApp News
+```
+
+Only apps on a fixed list can be removed, never the Store or system parts, and
+only for the current user.
+
 ### Profiles
 
 ```powershell
@@ -450,7 +475,7 @@ saved in the GUI runs here and vice versa.
   |_|  |_| \___/ |___/ \___| \___/   \_/   |_| \__,_||_| |_| |_|
 
   ──────────────────────────────────────────────────────────────────────────────
-  v2.1.0   ·   60 tweaks   ·   127 apps   ·   ● elevated
+  v2.1.0   ·   67 tweaks   ·   127 apps   ·   ● elevated
   ──────────────────────────────────────────────────────────────────────────────
 
   ─── Privacy & Telemetry ────────────────────────────────────────────────── 6/7
@@ -505,6 +530,7 @@ src/              function libraries, concatenated in name order
   54-Packages     package manager detection and install
   56-Customize    shell replacements from their vendors' release channels
   58-AppSearch    one search across winget, Chocolatey and Scoop
+  59-Optimize     presets, scan, benchmark, startup, DNS, cleanup, app removal
   60-Menu         interactive selectors and screens
   65-TaskView     task manager, console front-end
   70-Gui          the WPF window
@@ -635,8 +661,8 @@ nothing. The CLI sends `-Config` alone, which is exactly what WinUtil's own
 
 It is deliberately not one of the toolbox actions. In the window it is the
 landing page, and in the menu it is the first entry; the Toolbox page and menu
-list the other sixteen. `Get-ToolboxListActions` is the filtered list, and
-`-List toolbox` and `-Toolbox oneclick` still see all seventeen.
+list the other thirty-six. `Get-ToolboxListActions` is the filtered list, and
+`-List toolbox` and `-Toolbox oneclick` still see all thirty-seven.
 
 It runs six steps behind a single confirmation, after listing both third-party
 URLs and everything it is about to do:

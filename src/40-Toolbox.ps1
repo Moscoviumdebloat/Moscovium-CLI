@@ -29,6 +29,74 @@ function Get-ToolboxActions {
             Id = 'oneclick'; Name = 'One-click debloat box'; Admin = $true; Standalone = $true
             Description = 'The whole thing in one go: WinUtil preset, Win11Debloat preset, recommended Windows Update settings, TCP autotuning off, Win32PrioritySeparation 22, dynamic tick off.'
         }
+        [pscustomobject]@{
+            Id = 'scan'; Name = 'Scan: what fits this PC'; Admin = $false
+            Description = 'Reads your hardware and shows which preset fits and what it would still change. Changes nothing.'
+        }
+        [pscustomobject]@{
+            Id = 'preset-safe'; Name = 'Preset: Safe'; Admin = $true
+            Description = 'Privacy basics and everyday fixes. Nothing with a tradeoff.'
+        }
+        [pscustomobject]@{
+            Id = 'preset-gaming'; Name = 'Preset: Gaming'; Admin = $true
+            Description = 'For a plugged-in gaming PC. Uses more power.'
+        }
+        [pscustomobject]@{
+            Id = 'preset-laptop'; Name = 'Preset: Laptop'; Admin = $true
+            Description = 'Less running in the background, and no power tweaks that cost battery life.'
+        }
+        [pscustomobject]@{
+            Id = 'preset-lowend'; Name = 'Preset: Low-end PC'; Admin = $true
+            Description = 'For little RAM or a slow CPU: fewer effects, fewer background processes.'
+        }
+        [pscustomobject]@{
+            Id = 'preset-privacy'; Name = 'Preset: Privacy'; Admin = $true
+            Description = 'Everything that sends data or runs AI features. Turning Recall off deletes its saved snapshots.'
+        }
+        [pscustomobject]@{
+            Id = 'benchmark'; Name = 'Benchmark: before and after'; Admin = $false
+            Description = 'Records RAM, processes, services, CPU load and boot time, and compares with your first run.'
+        }
+        [pscustomobject]@{
+            Id = 'dns-test'; Name = 'DNS: test speed'; Admin = $false
+            Description = 'Times Cloudflare, Quad9 and Google against the DNS you use now.'
+        }
+        [pscustomobject]@{
+            Id = 'dns-cloudflare'; Name = 'DNS: use Cloudflare'; Admin = $true
+            Description = 'Sets Cloudflare on connected adapters, encrypted on Windows 11. Undo with dns-restore.'
+        }
+        [pscustomobject]@{
+            Id = 'dns-quad9'; Name = 'DNS: use Quad9'; Admin = $true
+            Description = 'Sets Quad9 on connected adapters, encrypted on Windows 11. Undo with dns-restore.'
+        }
+        [pscustomobject]@{
+            Id = 'dns-google'; Name = 'DNS: use Google'; Admin = $true
+            Description = 'Sets Google on connected adapters, encrypted on Windows 11. Undo with dns-restore.'
+        }
+        [pscustomobject]@{
+            Id = 'dns-restore'; Name = 'DNS: restore'; Admin = $true
+            Description = 'Puts back the DNS servers you had before Moscovium changed them, or automatic.'
+        }
+        [pscustomobject]@{
+            Id = 'clean-updates'; Name = 'Clean: update downloads'; Admin = $true
+            Description = 'Deletes leftover Windows Update downloads. Shows the size first.'
+        }
+        [pscustomobject]@{
+            Id = 'clean-components'; Name = 'Clean: component store'; Admin = $true
+            Description = 'Removes old versions of Windows components with DISM. Takes a few minutes.'
+        }
+        [pscustomobject]@{
+            Id = 'clean-dumps'; Name = 'Clean: crash dumps'; Admin = $true
+            Description = 'Deletes crash dumps and error reports. Keep them if you are chasing a crash.'
+        }
+        [pscustomobject]@{
+            Id = 'clean-browsers'; Name = 'Clean: browser caches'; Admin = $false
+            Description = 'Clears Chrome, Edge, Brave and Firefox caches. Keeps history, passwords and cookies.'
+        }
+        [pscustomobject]@{
+            Id = 'clean-shaders'; Name = 'Clean: shader caches'; Admin = $false
+            Description = 'Worth doing after a driver update. Games rebuild them, so expect some stutter at first.'
+        }
         # The four below launch a third-party script in its own elevated window,
         # so they do not require Moscovium itself to be elevated first.
         [pscustomobject]@{
@@ -663,6 +731,13 @@ function Invoke-ToolboxAction {
             }
 
             'oneclick' { Invoke-OneClickDebloat }
+
+            'scan'      { Show-SystemScan }
+            'benchmark' { Invoke-Benchmark }
+            'dns-test'  { Test-DnsSpeed }
+            { $_ -like 'preset-*' } { Invoke-Preset -Id ($_ -replace '^preset-') }
+            { $_ -like 'clean-*' }  { Invoke-Cleanup -Id ($_ -replace '^clean-') }
+            { $_ -like 'dns-*' -and $_ -ne 'dns-test' } { Set-DnsProvider -Id ($_ -replace '^dns-') }
 
             'updates-security' { Set-SecurityUpdatePolicy }
 

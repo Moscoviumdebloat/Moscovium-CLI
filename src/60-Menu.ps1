@@ -518,6 +518,39 @@ function Show-ToolboxMenu {
     Wait-ForKey
 }
 
+function Show-StartupMenu {
+    $apps = @(Get-StartupApp | Sort-Object Name)
+    if ($apps.Count -eq 0) { Write-Banner; Write-Info 'Nothing starts with Windows.'; Wait-ForKey; return }
+
+    $result = Show-Selector -Items $apps -Title 'Startup apps' `
+        -Subtitle 'Pick the ones to switch: on goes off, off goes on' `
+        -Label { param($a) $a.Name } `
+        -Sublabel { param($a) $(if ($a.Enabled) { 'on' } else { 'off' }) + $(if ($a.NeedsAdmin) { ', all users' } else { '' }) }
+
+    if (-not $result.Confirmed -or $result.Selected.Count -eq 0) { return }
+
+    Write-Banner
+    foreach ($app in $result.Selected) { Set-StartupApp -App $app -Enabled (-not $app.Enabled) }
+    Wait-ForKey
+}
+
+function Show-RemoveAppMenu {
+    $apps = @()
+    try { $apps = @(Get-RemovableApp | Sort-Object Name) }
+    catch { Write-Banner; Write-Err "Could not list Windows apps: $($_.Exception.Message)"; Wait-ForKey; return }
+    if ($apps.Count -eq 0) { Write-Banner; Write-Ok 'None of the removable Windows apps are installed.'; Wait-ForKey; return }
+
+    $result = Show-Selector -Items $apps -Title 'Remove Windows apps' `
+        -Subtitle 'Removed for this user. Bring one back with -RestoreApp' `
+        -Label { param($a) $a.Name } -Sublabel { param($a) $a.Package }
+
+    if (-not $result.Confirmed -or $result.Selected.Count -eq 0) { return }
+
+    Write-Banner
+    Remove-WindowsApp -Apps $result.Selected
+    Wait-ForKey
+}
+
 # Type a query, pick a result, install it. The results list is a selector like
 # any other, so filtering and paging come for free.
 function Show-AppSearchMenu {
@@ -958,7 +991,9 @@ function Show-MainMenu {
         [pscustomobject]@{ Name = 'One click'; Hint = 'The whole debloat pass - 6 steps, one prompt';         Action = 'oneclick' }
         [pscustomobject]@{ Name = 'Tweaks';   Hint = "$($Ctx.Tweaks.Count) registry tweaks, apply or revert"; Action = 'tweaks' }
         [pscustomobject]@{ Name = 'Apps';     Hint = "$($Ctx.Apps.Count) curated packages";                    Action = 'apps' }
-        [pscustomobject]@{ Name = 'Toolbox';  Hint = 'Debloat scripts, network, boot, control panels';         Action = 'toolbox' }
+        [pscustomobject]@{ Name = 'Toolbox';  Hint = 'Scan, presets, benchmark, DNS, cleanup, debloat scripts'; Action = 'toolbox' }
+        [pscustomobject]@{ Name = 'Startup';  Hint = 'Choose which apps start with Windows';                  Action = 'startup' }
+        [pscustomobject]@{ Name = 'Remove apps'; Hint = 'Take out the Windows apps you do not use';             Action = 'removeapps' }
         [pscustomobject]@{ Name = 'Profiles'; Hint = 'Save or run a setup checklist';                          Action = 'profiles' }
         [pscustomobject]@{ Name = 'Search apps'; Hint = 'Find anything in winget, Chocolatey or Scoop';         Action = 'findapp' }
         [pscustomobject]@{ Name = 'Packages'; Hint = 'Install Chocolatey or Scoop';                             Action = 'packages' }
@@ -991,6 +1026,8 @@ function Show-MainMenu {
             'tweaks'   { Show-TweakMenu }
             'apps'     { Show-AppMenu }
             'toolbox'  { Show-ToolboxMenu }
+            'startup'  { Show-StartupMenu }
+            'removeapps' { Show-RemoveAppMenu }
             'profiles' { Show-ProfileMenu }
             'findapp'  { Show-AppSearchMenu }
             'packages' { Show-PackageMenu }

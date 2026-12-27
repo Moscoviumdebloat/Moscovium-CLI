@@ -51,8 +51,9 @@ jobs:
         run: |
           Install-Module PSScriptAnalyzer -Force -Scope CurrentUser -SkipPublisherCheck
           # moscovium.ps1 is generated; analyse the sources it is built from.
-          $results = Invoke-ScriptAnalyzer -Path ./src, ./tools, ./build.ps1 -Recurse -Severity Error, Warning `
-            -ExcludeRule PSAvoidUsingWriteHost, PSUseShouldProcessForStateChangingFunctions, PSAvoidUsingInvokeExpression
+          # -Path takes one path at a time.
+          $results = './src', './tools', './build.ps1' | ForEach-Object { Invoke-ScriptAnalyzer -Path $_ -Recurse -Severity Error, Warning `
+            -ExcludeRule PSAvoidUsingWriteHost, PSUseShouldProcessForStateChangingFunctions, PSAvoidUsingInvokeExpression }
 
           if ($results) {
             $results | Format-Table -AutoSize | Out-String | Write-Host

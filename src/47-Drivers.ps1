@@ -348,7 +348,8 @@ function Get-DriverProblemDevice {
         $code = [int]$row.ConfigManagerErrorCode
 
         $devices.Add([pscustomobject]@{
-            Name         = [string]$row.Name
+            # A device with no driver often has no name either.
+            Name         = $(if ($row.Name) { [string]$row.Name } else { 'Unnamed device' })
             Class        = [string]$row.PNPClass
             Manufacturer = [string]$row.Manufacturer
             Code         = $code

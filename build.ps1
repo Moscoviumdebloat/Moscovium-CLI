@@ -187,6 +187,11 @@ param(
     # Other actions
     [switch]  `$Gui,
     [switch]  `$Tasks,
+    [switch]  `$Startup,
+    [string[]]`$DisableStartup,
+    [string[]]`$EnableStartup,
+    [string[]]`$RemoveApp,
+    [string[]]`$RestoreApp,
     [string]  `$InstallManager,
     [string]  `$Customize,
     [string]  `$FindApp,

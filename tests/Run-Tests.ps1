@@ -1055,6 +1055,125 @@ Test-Case 'every toolbox action resolves to itself' {
     }
 }
 
+Test-Case 'presets name real tweaks and never a security risk' {
+    foreach ($preset in $Ctx.Presets) {
+        Assert-True ($null -ne (Resolve-ToolboxAction -Id "preset-$($preset.id)")) "no toolbox action for $($preset.id)"
+        foreach ($name in $preset.tweaks) {
+            $tweak = @($Ctx.Tweaks | Where-Object { $_.name -eq $name })
+            Assert-Equal 1 $tweak.Count "$($preset.id) names '$name'"
+            Assert-True ($tweak[0].risk -in @('Safe', 'Situational')) "$($preset.id) includes $name, which is $($tweak[0].risk)"
+            if ($preset.id -eq 'safe') { Assert-Equal 'Safe' $tweak[0].risk $name }
+        }
+    }
+}
+
+Test-Case 'the recommended preset follows the hardware' {
+    $pc = { param($ram, $laptop, $gaming) [pscustomobject]@{ RamGB = $ram; Laptop = $laptop; Gaming = $gaming } }
+    Assert-Equal 'lowend' (Get-RecommendedPresetId -System (& $pc 8 $false $true))
+    Assert-Equal 'laptop' (Get-RecommendedPresetId -System (& $pc 16 $true $true))
+    Assert-Equal 'gaming' (Get-RecommendedPresetId -System (& $pc 32 $false $true))
+    Assert-Equal 'safe'   (Get-RecommendedPresetId -System (& $pc 32 $false $false))
+}
+
+Test-Case 'the scan and benchmark run on this machine' {
+    Show-SystemScan
+    Invoke-Benchmark
+    Invoke-Benchmark
+    $saved = Get-Content -LiteralPath (Join-Path $Ctx.StateDir 'benchmark.json') -Raw | ConvertFrom-Json
+    Assert-Equal 2 @($saved).Count
+    Assert-True (@($saved)[0].processes -gt 1) 'no processes were counted'
+}
+
+Test-Case 'a startup app turns off and on without losing its entry' {
+    $realSources, $realPath = $StartupSources, $StartupApprovedPath
+    $sub = $TestKey -replace '^HKEY_CURRENT_USER\\'
+    $StartupSources = @([pscustomobject]@{ Hive = 'HKEY_CURRENT_USER'; Run = "$sub\Run"; Approved = 'Run' })
+    $StartupApprovedPath = "$sub\Approved"
+    try {
+        Set-RegistryValue -Path "$TestKey\Run" -Name 'Demo' -Type 'String' -Value 'demo.exe'
+        Assert-Equal $true @(Get-StartupApp)[0].Enabled 'an entry with no state is on'
+
+        Set-StartupAppByName -Names 'Demo' -Enabled $false
+        Assert-Equal $false @(Get-StartupApp)[0].Enabled
+        Assert-Equal 12 (Get-RegistryValueSnapshot -Path "$TestKey\Approved\Run" -Name 'Demo').value.Count
+
+        Set-StartupAppByName -Names 'Demo' -Enabled $true
+        Assert-Equal $true @(Get-StartupApp)[0].Enabled
+        Assert-Equal 'demo.exe' @(Get-StartupApp)[0].Command
+    }
+    finally { $StartupSources, $StartupApprovedPath = $realSources, $realPath }
+}
+
+Test-Case 'cleaning a cache keeps the folder and never follows a link' {
+    $cache = Join-Path $Ctx.StateDir 'cache'
+    $outside = Join-Path $Ctx.StateDir 'outside'
+    New-Item -ItemType Directory -Path "$cache\sub", $outside -Force | Out-Null
+    [IO.File]::WriteAllText("$cache\sub\a.bin", 'x' * 100)
+    [IO.File]::WriteAllText("$outside\keep.txt", 'x' * 50)
+    New-Item -ItemType Junction -Path "$cache\link" -Value $outside | Out-Null
+
+    $item = Get-Item -LiteralPath $cache
+    Assert-Equal 100 (Clear-CacheItem -Item $item -MeasureOnly)
+    Assert-True (Test-Path -LiteralPath "$cache\sub\a.bin") 'measuring deleted something'
+    Assert-Equal 100 (Clear-CacheItem -Item $item -KeepRoot)
+    Assert-True (-not (Test-Path -LiteralPath "$cache\sub")) 'the cache was not cleared'
+    Assert-True (Test-Path -LiteralPath $cache) 'the cache folder itself was removed'
+    Assert-True (Test-Path -LiteralPath "$outside\keep.txt") 'a link was followed'
+}
+
+Test-Case 'changing DNS twice still restores the original servers' {
+    # Functions win over cmdlets, so no adapter is touched.
+    $fake = @{ dns = @('10.0.0.53'); calls = 0 }
+    function Get-NetAdapter { [pscustomobject]@{ Name = 'Fake'; ifIndex = 1; InterfaceGuid = '{fake}'; Status = 'Up' } }
+    function Get-StaticDns { $fake.dns }
+    function Set-DnsClientServerAddress {
+        param($InterfaceIndex, $ServerAddresses, [switch]$ResetServerAddresses, $ErrorAction)
+        $fake.calls++
+        $fake.dns = if ($ResetServerAddresses) { @() } else { @($ServerAddresses) }
+    }
+    function Set-DnsClientDohServerAddress { }
+    function Clear-DnsClientCache { }
+
+    Set-DnsProvider -Id 'cloudflare'
+    Set-DnsProvider -Id 'google'
+    Assert-Equal '8.8.8.8' $fake.dns[0]
+    Set-DnsProvider -Id 'restore'
+    Assert-Equal '10.0.0.53' ($fake.dns -join ',')
+    Assert-True (-not (Test-Path -LiteralPath (Get-DnsBackupPath))) 'the saved servers were left behind'
+
+    # Nothing saved: servers someone set by hand stay.
+    $fake.calls = 0
+    Set-DnsProvider -Id 'restore'
+    Assert-Equal 0 $fake.calls 'restore touched an adapter Moscovium never changed'
+
+    # Automatic before means automatic after.
+    $fake.dns = @()
+    Set-DnsProvider -Id 'quad9'
+    Set-DnsProvider -Id 'restore'
+    Assert-Equal '' ($fake.dns -join ',')
+}
+
+Test-Case 'only listed Windows apps can be removed, and can be restored' {
+    $fake = @{ removed = @(); restored = @() }
+    function Get-AppxPackage {
+        foreach ($name in @('Microsoft.BingNews', 'Microsoft.WindowsStore')) {
+            [pscustomobject]@{ Name = $name; PackageFullName = "${name}_1"; PackageFamilyName = "${name}_fam" }
+        }
+    }
+    function Remove-AppxPackage { param($Package, $ErrorAction) $fake.removed += $Package }
+    function Add-AppxPackage { param([switch]$RegisterByFamilyName, $MainPackage, $ErrorAction) $fake.restored += $MainPackage }
+
+    $assume = $Ctx.AssumeYes
+    $Ctx.AssumeYes = $true
+    try {
+        Remove-WindowsAppByName -Names 'Microsoft.WindowsStore', 'News'
+        Assert-Equal 'Microsoft.BingNews_1' ($fake.removed -join ',')
+        Restore-WindowsApp -Names 'News'
+        Assert-Equal 'Microsoft.BingNews_fam' ($fake.restored -join ',')
+    }
+    finally { $Ctx.AssumeYes = $assume }
+}
+
 Test-Case 'a remote script with no arguments is the canonical irm one-liner' {
     Assert-Equal "irm 'https://christitus.com/win' | iex" `
         (New-RemoteScriptCommand -Url 'https://christitus.com/win')
@@ -1574,6 +1693,8 @@ Test-Case 'status is read off disk, not just off the PATH' {
 Test-Case 'a dry run prints the command and installs nothing' {
     $previousDryRun = $Ctx.DryRun
     $Ctx.DryRun = $true
+    # As if neither were installed; CI machines come with Chocolatey.
+    function Get-PackageManagerStatus { [pscustomobject]@{ Installed = $false; Path = ''; OnPath = $false } }
 
     try {
         foreach ($id in @('choco', 'scoop')) {
@@ -1596,6 +1717,7 @@ Test-Case 'Scoop refuses to install per-user from an elevated session' {
     $asked = [System.Collections.Generic.List[string]]::new()
     $Ctx.IsAdmin = $true
     $Ctx.DryRun = $false
+    function Get-PackageManagerStatus { [pscustomobject]@{ Installed = $false; Path = ''; OnPath = $false } }
     # Answering no means nothing is launched, so this test installs nothing.
     $Ctx.ConfirmSink = { param($message, $defaultYes) $asked.Add([string]$message); return $false }
 

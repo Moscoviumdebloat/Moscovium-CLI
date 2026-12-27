@@ -703,6 +703,247 @@
           "value": 0
         }
       ]
+    },
+    {
+      "name": "Disable CPU Core Parking",
+      "description": "Keeps every CPU core awake while plugged in. Modern Windows schedules around this already, so measure before keeping it.",
+      "category": "Hardware & Gaming",
+      "kind": "Registry",
+      "risk": "Experimental",
+      "registry": [
+        {
+          "path": "54533251-82be-4824-96c1-47b60b740d00\\0cc5b647-c1df-4637-891a-dec35c318583",
+          "name": "AC",
+          "type": "PowerSetting",
+          "value": 100
+        }
+      ]
+    },
+    {
+      "name": "Allow System-Wide Timer Requests",
+      "description": "A high-resolution timer requested by one program applies to all of them again, as before Windows 10 2004. Uses more power. Requires reboot.",
+      "category": "Hardware & Gaming",
+      "kind": "Registry",
+      "risk": "Experimental",
+      "registry": [
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel",
+          "name": "GlobalTimerResolutionRequests",
+          "type": "DWord",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "name": "Games Multimedia Scheduler Profile",
+      "description": "Raises the scheduling priority of games that register with the Windows multimedia scheduler. Many do not. Requires reboot.",
+      "category": "Hardware & Gaming",
+      "kind": "Registry",
+      "risk": "Experimental",
+      "registry": [
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games",
+          "name": "GPU Priority",
+          "type": "DWord",
+          "value": 8
+        },
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games",
+          "name": "Priority",
+          "type": "DWord",
+          "value": 6
+        },
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games",
+          "name": "Scheduling Category",
+          "type": "String",
+          "value": "High"
+        },
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games",
+          "name": "SFIO Priority",
+          "type": "String",
+          "value": "High"
+        }
+      ]
+    },
+    {
+      "name": "Variable Refresh Rate for Windowed Games",
+      "description": "Lets windowed DirectX 11 games without their own support use a G-Sync or FreeSync display.",
+      "category": "Gaming & Performance",
+      "kind": "Registry",
+      "risk": "Situational",
+      "registry": [
+        {
+          "path": "DirectXUserGlobalSettings",
+          "name": "VRROptimizeEnable",
+          "type": "DirectX",
+          "value": "1"
+        }
+      ]
+    },
+    {
+      "name": "Disable Print Spooler",
+      "description": "For PCs that never print. Printing, including to PDF, stops working. Takes effect after a restart.",
+      "category": "Advanced",
+      "kind": "Registry",
+      "risk": "Situational",
+      "registry": [
+        {
+          "path": "Spooler",
+          "name": "StartType",
+          "type": "Service",
+          "value": "disabled"
+        }
+      ]
+    },
+    {
+      "name": "Disable SysMain",
+      "description": "Stops preloading apps into memory. Can help with a hard drive or little RAM; usually pointless on an SSD. Takes effect after a restart.",
+      "category": "Advanced",
+      "kind": "Registry",
+      "risk": "Situational",
+      "registry": [
+        {
+          "path": "SysMain",
+          "name": "StartType",
+          "type": "Service",
+          "value": "disabled"
+        }
+      ]
+    },
+    {
+      "name": "Disable Xbox Services",
+      "description": "For PCs that do not use the Xbox app. Game Pass, Xbox sign-in and cloud saves stop working. Takes effect after a restart.",
+      "category": "Advanced",
+      "kind": "Registry",
+      "risk": "Situational",
+      "registry": [
+        {
+          "path": "XblAuthManager",
+          "name": "StartType",
+          "type": "Service",
+          "value": "disabled"
+        },
+        {
+          "path": "XblGameSave",
+          "name": "StartType",
+          "type": "Service",
+          "value": "disabled"
+        },
+        {
+          "path": "XboxNetApiSvc",
+          "name": "StartType",
+          "type": "Service",
+          "value": "disabled"
+        },
+        {
+          "path": "XboxGipSvc",
+          "name": "StartType",
+          "type": "Service",
+          "value": "disabled"
+        }
+      ]
+    }
+  ],
+  "presets": [
+    {
+      "id": "safe",
+      "name": "Safe",
+      "description": "Privacy basics and everyday fixes. Nothing with a tradeoff.",
+      "tweaks": [
+        "Create Restore Point",
+        "Disable Telemetry",
+        "Disable Activity History",
+        "Disable Delivery Optimization",
+        "Disable Consumer Features",
+        "Disable Windows Ads and Suggestions",
+        "Stop Edge Running in Background",
+        "Show File Extensions",
+        "Disable Bing in Start Search",
+        "End Task with Right Click",
+        "Enable Long Paths",
+        "Remove Startup App Delay"
+      ]
+    },
+    {
+      "id": "gaming",
+      "name": "Gaming",
+      "description": "For a plugged-in gaming PC. Uses more power.",
+      "tweaks": [
+        "Create Restore Point",
+        "Game Mode",
+        "Disable Game DVR Recording",
+        "Disable Mouse Acceleration",
+        "Disable Sticky Keys",
+        "Disable Filter and Toggle Keys Shortcuts",
+        "Optimizations for Windowed Games",
+        "Enable Hardware Accelerated GPU Scheduling",
+        "High Performance Power Plan",
+        "Disable USB Selective Suspend",
+        "Disable Power Throttling",
+        "Stop Edge Running in Background",
+        "Remove Startup App Delay"
+      ]
+    },
+    {
+      "id": "laptop",
+      "name": "Laptop",
+      "description": "Less running in the background, and no power tweaks that cost battery life.",
+      "tweaks": [
+        "Create Restore Point",
+        "Disable Telemetry",
+        "Disable Activity History",
+        "Disable Delivery Optimization",
+        "Disable Consumer Features",
+        "Disable Windows Ads and Suggestions",
+        "Stop Edge Running in Background",
+        "Disable Background Apps",
+        "Stop Apps Reopening After Restart",
+        "Disable Telemetry Services and Tasks"
+      ]
+    },
+    {
+      "id": "lowend",
+      "name": "Low-end PC",
+      "description": "For little RAM or a slow CPU: fewer effects, fewer background processes.",
+      "tweaks": [
+        "Create Restore Point",
+        "Disable Telemetry",
+        "Disable Activity History",
+        "Disable Delivery Optimization",
+        "Disable Consumer Features",
+        "Disable Windows Ads and Suggestions",
+        "Stop Edge Running in Background",
+        "Visual Effects: Best Performance",
+        "Disable Background Apps",
+        "Disable Game DVR Recording",
+        "Stop Apps Reopening After Restart",
+        "Disable Telemetry Services and Tasks",
+        "Disable Rarely Used Services"
+      ]
+    },
+    {
+      "id": "privacy",
+      "name": "Privacy",
+      "description": "Everything that sends data or runs AI features. Turning Recall off deletes its saved snapshots.",
+      "tweaks": [
+        "Create Restore Point",
+        "Disable Telemetry",
+        "Disable Activity History",
+        "Disable Delivery Optimization",
+        "Disable Consumer Features",
+        "Disable Windows Ads and Suggestions",
+        "Stop Edge Running in Background",
+        "Disable Location Tracking",
+        "Disable Bing in Start Search",
+        "Disable Recall",
+        "Disable Copilot and Click to Do",
+        "Disable AI in Paint, Notepad and Edge",
+        "Disable Telemetry Services and Tasks",
+        "Disable Cloud Clipboard",
+        "Edge Debloat"
+      ]
     }
   ]
 }

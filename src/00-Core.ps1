@@ -66,6 +66,7 @@ function New-MoscoviumContext {
         LogFile    = Join-Path $stateDir 'moscovium-cli.log'
         Tweaks     = @()
         TweakCategories = @()
+        Presets    = @()
         Apps       = @()
         AppCategories   = @()
         Guides     = @()
