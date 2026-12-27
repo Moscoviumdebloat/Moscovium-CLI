@@ -522,8 +522,9 @@ function Remove-WindowsApp {
     if ($Apps.Count -eq 0) { return }
     foreach ($app in $Apps) { Write-Info "$($app.Name)  ($($app.Package))" }
     if ($Ctx.DryRun) { Write-Info "would remove $($Apps.Count) app(s) for this user"; return }
-    Write-Warn 'Data kept inside these apps, such as local notes or recordings, is deleted with them.'
-    if (-not (Confirm-Action "Remove $($Apps.Count) app(s) for this user?")) { Write-Warn 'Skipped.'; return }
+    # In the question itself: the window shows only that, not the lines above.
+    $names = @($Apps | ForEach-Object { $_.Name }) -join ', '
+    if (-not (Confirm-Action "Remove $names for this user? Data kept inside, such as local notes or recordings, is deleted too.")) { Write-Warn 'Skipped.'; return }
 
     $removed = Get-RemovedApp
     foreach ($app in $Apps) {

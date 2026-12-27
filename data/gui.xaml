@@ -491,6 +491,8 @@
           <ListBoxItem Content="Package managers"/>
           <ListBoxItem Content="Store"/>
           <ListBoxItem Content="Toolbox"/>
+          <ListBoxItem Content="Startup apps"/>
+          <ListBoxItem Content="Windows apps"/>
           <ListBoxItem Content="Guides"/>
           <ListBoxItem Content="Personalise"/>
           <ListBoxItem Content="Mouse"/>
@@ -1241,6 +1243,55 @@
                 <Button x:Name="BtnOpenStateFolder" Content="Open data folder"/>
               </StackPanel>
             </StackPanel>
+          </Grid>
+
+          <Grid x:Name="StartupPanel" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <DockPanel Grid.Row="0" Margin="0,0,0,10" LastChildFill="False">
+              <Border Width="3" Height="18" CornerRadius="2" Background="{StaticResource Accent}" Margin="0,0,10,0"/>
+              <TextBlock Text="Startup apps" Style="{StaticResource PageTitle}"/>
+            </DockPanel>
+
+            <TextBlock Grid.Row="1" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,10"
+                       Foreground="{StaticResource Muted}"
+                       Text="What starts with Windows, on and off the way Task Manager does it. Nothing is deleted, and either tool can undo the other."/>
+
+            <Border Grid.Row="2" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}"
+                    BorderThickness="1" CornerRadius="8">
+              <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="7">
+                <StackPanel x:Name="StartupRows"/>
+              </ScrollViewer>
+            </Border>
+          </Grid>
+
+          <Grid x:Name="WindowsAppsPanel" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <DockPanel Grid.Row="0" Margin="0,0,0,10" LastChildFill="False">
+              <Border Width="3" Height="18" CornerRadius="2" Background="{StaticResource Accent}" Margin="0,0,10,0"/>
+              <TextBlock Text="Windows apps" Style="{StaticResource PageTitle}"/>
+              <Button x:Name="BtnRemoveApps" Content="Remove selected" DockPanel.Dock="Right" IsEnabled="False"/>
+            </DockPanel>
+
+            <TextBlock Grid.Row="1" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,10"
+                       Foreground="{StaticResource Muted}"
+                       Text="Preinstalled apps you can take out, for this user only. Data kept inside an app is deleted with it. The Store and system parts are never listed."/>
+
+            <Border Grid.Row="2" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}"
+                    BorderThickness="1" CornerRadius="8">
+              <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="7">
+                <StackPanel x:Name="WindowsAppRows"/>
+              </ScrollViewer>
+            </Border>
           </Grid>
 
           <Grid x:Name="CustomizationPanel" Visibility="Collapsed">

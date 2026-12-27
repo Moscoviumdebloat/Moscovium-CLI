@@ -435,7 +435,7 @@ shows the size and asks before deleting. Deleted files are not recoverable.
 ```
 
 Only apps on a fixed list can be removed, never the Store or system parts, and
-only for the current user.
+only for the current user. Both are pages in the window too.
 
 ### Profiles
 

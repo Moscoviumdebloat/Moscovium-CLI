@@ -5,7 +5,7 @@
 
         irm https://raw.githubusercontent.com/Moscoviumdebloat/Moscovium-CLI/main/moscovium.ps1 | iex
 
-    Build 57ae9cd36d  (a digest of src/ and data/ - same sources, same id).
+    Build 9353e0d976  (a digest of src/ and data/ - same sources, same id).
     Check with:  .\moscovium.ps1 -Version
 
     GENERATED FILE - do not edit.
@@ -11463,8 +11463,9 @@ Add-Type -AssemblyName System.Windows.Forms
         if ($Apps.Count -eq 0) { return }
         foreach ($app in $Apps) { Write-Info "$($app.Name)  ($($app.Package))" }
         if ($Ctx.DryRun) { Write-Info "would remove $($Apps.Count) app(s) for this user"; return }
-        Write-Warn 'Data kept inside these apps, such as local notes or recordings, is deleted with them.'
-        if (-not (Confirm-Action "Remove $($Apps.Count) app(s) for this user?")) { Write-Warn 'Skipped.'; return }
+        # In the question itself: the window shows only that, not the lines above.
+        $names = @($Apps | ForEach-Object { $_.Name }) -join ', '
+        if (-not (Confirm-Action "Remove $names for this user? Data kept inside, such as local notes or recordings, is deleted too.")) { Write-Warn 'Skipped.'; return }
 
         $removed = Get-RemovedApp
         foreach ($app in $Apps) {
@@ -13995,6 +13996,8 @@ Add-Type -AssemblyName System.Windows.Forms
           <ListBoxItem Content="Package managers"/>
           <ListBoxItem Content="Store"/>
           <ListBoxItem Content="Toolbox"/>
+          <ListBoxItem Content="Startup apps"/>
+          <ListBoxItem Content="Windows apps"/>
           <ListBoxItem Content="Guides"/>
           <ListBoxItem Content="Personalise"/>
           <ListBoxItem Content="Mouse"/>
@@ -14747,6 +14750,55 @@ Add-Type -AssemblyName System.Windows.Forms
             </StackPanel>
           </Grid>
 
+          <Grid x:Name="StartupPanel" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <DockPanel Grid.Row="0" Margin="0,0,0,10" LastChildFill="False">
+              <Border Width="3" Height="18" CornerRadius="2" Background="{StaticResource Accent}" Margin="0,0,10,0"/>
+              <TextBlock Text="Startup apps" Style="{StaticResource PageTitle}"/>
+            </DockPanel>
+
+            <TextBlock Grid.Row="1" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,10"
+                       Foreground="{StaticResource Muted}"
+                       Text="What starts with Windows, on and off the way Task Manager does it. Nothing is deleted, and either tool can undo the other."/>
+
+            <Border Grid.Row="2" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}"
+                    BorderThickness="1" CornerRadius="8">
+              <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="7">
+                <StackPanel x:Name="StartupRows"/>
+              </ScrollViewer>
+            </Border>
+          </Grid>
+
+          <Grid x:Name="WindowsAppsPanel" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <DockPanel Grid.Row="0" Margin="0,0,0,10" LastChildFill="False">
+              <Border Width="3" Height="18" CornerRadius="2" Background="{StaticResource Accent}" Margin="0,0,10,0"/>
+              <TextBlock Text="Windows apps" Style="{StaticResource PageTitle}"/>
+              <Button x:Name="BtnRemoveApps" Content="Remove selected" DockPanel.Dock="Right" IsEnabled="False"/>
+            </DockPanel>
+
+            <TextBlock Grid.Row="1" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,10"
+                       Foreground="{StaticResource Muted}"
+                       Text="Preinstalled apps you can take out, for this user only. Data kept inside an app is deleted with it. The Store and system parts are never listed."/>
+
+            <Border Grid.Row="2" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}"
+                    BorderThickness="1" CornerRadius="8">
+              <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="7">
+                <StackPanel x:Name="WindowsAppRows"/>
+              </ScrollViewer>
+            </Border>
+          </Grid>
+
           <Grid x:Name="CustomizationPanel" Visibility="Collapsed">
             <Grid.RowDefinitions>
               <RowDefinition Height="Auto"/>
@@ -15072,6 +15124,10 @@ Add-Type -AssemblyName System.Windows.Forms
         $store = @(Get-CheckedItem -Rows $Ctx.Gui.Rows.Store).Count
         $ui.BtnStoreInstall.Content = if ($store) { "Install $store" } else { 'Install selected' }
         $ui.BtnStoreInstall.IsEnabled = ($store -gt 0)
+
+        $remove = @(Get-CheckedItem -Rows $Ctx.Gui.Rows.WindowsApps).Count
+        $ui.BtnRemoveApps.Content = if ($remove) { "Remove $remove" } else { 'Remove selected' }
+        $ui.BtnRemoveApps.IsEnabled = ($remove -gt 0)
     }
 
     # One row: a checkbox, a primary label, a secondary line, and a status chip.
@@ -15671,6 +15727,97 @@ Add-Type -AssemblyName System.Windows.Forms
         }
     }
 
+    # On and off are groups rather than a chip, which would sit under the button.
+    function Update-GuiStartupRow {
+        if (-not $Ctx.Gui) { return }
+        $ui = $Ctx.Gui.Ui
+        $ui.StartupRows.Children.Clear()
+
+        $apps = @(Get-StartupApp | Sort-Object -Property Name)
+        foreach ($enabled in @($true, $false)) {
+            $group = @($apps | Where-Object { $_.Enabled -eq $enabled })
+            if ($group.Count -eq 0) { continue }
+
+            $title, $verb = if ($enabled) { 'On', 'Turn off' } else { 'Off', 'Turn on' }
+            $ui.StartupRows.Children.Add((New-GuiGroupHeader -Title $title -Count $group.Count -First:($ui.StartupRows.Children.Count -eq 0))) | Out-Null
+
+            foreach ($app in $group) {
+                $row = New-GuiRow -Item $app -Primary $app.Name -Secondary $app.Command -NoCheckBox
+
+                $toggle = New-Object Windows.Controls.Button
+                $toggle.Content = $verb
+                $toggle.Padding = New-Object Windows.Thickness 12, 4, 12, 4
+                $toggle.Margin = New-Object Windows.Thickness 8, 0, 0, 0
+                $toggle.VerticalAlignment = 'Center'
+                $toggle.Tag = $app
+                [Windows.Controls.Grid]::SetColumn($toggle, 2)
+                [Windows.Automation.AutomationProperties]::SetName($toggle, "$verb $($app.Name)")
+
+                $toggle.Add_Click({
+                    param($sender, $e)
+                    $app = $sender.Tag
+                    Invoke-GuiWork -Label "startup: $($app.Name)" -Work { Set-StartupApp -App $app -Enabled (-not $app.Enabled) }
+                    Update-GuiStartupRow
+                })
+
+                $row.Element.Child.Children.Add($toggle) | Out-Null
+                $ui.StartupRows.Children.Add($row.Element) | Out-Null
+            }
+        }
+    }
+
+    function Update-GuiWindowsAppRow {
+        if (-not $Ctx.Gui) { return }
+        $ui = $Ctx.Gui.Ui
+        $ui.WindowsAppRows.Children.Clear()
+        $Ctx.Gui.Rows.WindowsApps = @()
+
+        try { $installed = @(Get-RemovableApp | Sort-Object -Property Name) }
+        catch {
+            Write-Err "Could not list Windows apps: $($_.Exception.Message)"
+            Update-GuiActionState
+            return
+        }
+
+        $ui.WindowsAppRows.Children.Add((New-GuiGroupHeader -Title 'Installed' -Count $installed.Count -First)) | Out-Null
+        $Ctx.Gui.Rows.WindowsApps = @(foreach ($app in $installed) {
+            $row = New-GuiRow -Item $app -Primary $app.Name -Secondary $app.Package
+            $ui.WindowsAppRows.Children.Add($row.Element) | Out-Null
+            $row
+        })
+
+        $names = @($installed | ForEach-Object { $_.Name })
+        $removed = @((Get-RemovedApp).Keys | Where-Object { $names -notcontains $_ } | Sort-Object)
+        if ($removed.Count -gt 0) {
+            $ui.WindowsAppRows.Children.Add((New-GuiGroupHeader -Title 'Removed by Moscovium' -Count $removed.Count)) | Out-Null
+        }
+        foreach ($name in $removed) {
+            $row = New-GuiRow -Item $name -Primary $name -NoCheckBox
+
+            $restore = New-Object Windows.Controls.Button
+            $restore.Content = 'Restore'
+            $restore.Padding = New-Object Windows.Thickness 12, 4, 12, 4
+            $restore.Margin = New-Object Windows.Thickness 8, 0, 0, 0
+            $restore.VerticalAlignment = 'Center'
+            $restore.Tag = $name
+            [Windows.Controls.Grid]::SetColumn($restore, 2)
+            [Windows.Automation.AutomationProperties]::SetName($restore, "Restore $name")
+
+            $restore.Add_Click({
+                param($sender, $e)
+                # Not $name: Invoke-GuiWork has one of its own, and the block would see it.
+                $appName = [string]$sender.Tag
+                Invoke-GuiWork -Label "restoring $appName" -Work { Restore-WindowsApp -Names $appName }
+                Update-GuiWindowsAppRow
+            })
+
+            $row.Element.Child.Children.Add($restore) | Out-Null
+            $ui.WindowsAppRows.Children.Add($row.Element) | Out-Null
+        }
+
+        Update-GuiActionState
+    }
+
     function Update-GuiCustomizationRow {
         if (-not $Ctx.Gui) { return }
         $ui = $Ctx.Gui.Ui
@@ -16172,6 +16319,7 @@ Add-Type -AssemblyName System.Windows.Forms
             'SearchAppsPanel', 'AppSearchBox', 'BtnAppSearch', 'BtnAppSearchInstall', 'AppSearchRows',
             'AppSearchSummary', 'ChkWinget', 'ChkChoco', 'ChkScoop',
             'CustomizationPanel', 'CustomizationRows',
+            'StartupPanel', 'StartupRows', 'WindowsAppsPanel', 'WindowsAppRows', 'BtnRemoveApps',
             'OneClickSteps', 'OneClickBlurb', 'BtnOneClick', 'BtnOneClickToolbox',
             'TaskSummary', 'CpuValue', 'CpuBar', 'CpuDetail', 'MemValue', 'MemBar', 'MemDetail',
             'DiskValue', 'DiskBar', 'DiskDetail', 'NetValue', 'NetDetail',
@@ -16213,7 +16361,7 @@ Add-Type -AssemblyName System.Windows.Forms
             Window    = $window
             Ui        = $ui
             Paragraph = $paragraph
-            Rows      = [pscustomobject]@{ Tweaks = @(); Apps = @(); Toolbox = @(); Store = @() }
+            Rows      = [pscustomobject]@{ Tweaks = @(); Apps = @(); Toolbox = @(); Store = @(); WindowsApps = @() }
             # Filled in below. Lets a handler say which page it wants by name
             # instead of hard-coding an index into the sidebar.
             NavNames  = @()
@@ -16296,8 +16444,8 @@ Add-Type -AssemblyName System.Windows.Forms
 
         # Order has to match the ListBoxItems in the XAML and the $panels array in
         # the SelectionChanged handler. -1 means "no count worth showing".
-        $navNames  = @('One click', 'Tasks', 'Tweaks', 'Apps', 'Search apps', 'Package managers', 'Store', 'Toolbox', 'Guides', 'Personalise', 'Mouse', 'Drivers', 'Counter-Strike 2', 'CS:GO', 'Customization', 'Profiles', 'Settings')
-        $navCounts = @(-1, -1, $Ctx.Tweaks.Count, $Ctx.Apps.Count, -1, @(Get-PackageManagers).Count, -1, @(Get-ToolboxListActions).Count, $Ctx.Guides.Count, -1, -1, -1, -1, -1, @(Get-CustomizationTools).Count, -1, -1)
+        $navNames  = @('One click', 'Tasks', 'Tweaks', 'Apps', 'Search apps', 'Package managers', 'Store', 'Toolbox', 'Startup apps', 'Windows apps', 'Guides', 'Personalise', 'Mouse', 'Drivers', 'Counter-Strike 2', 'CS:GO', 'Customization', 'Profiles', 'Settings')
+        $navCounts = @(-1, -1, $Ctx.Tweaks.Count, $Ctx.Apps.Count, -1, @(Get-PackageManagers).Count, -1, @(Get-ToolboxListActions).Count, -1, -1, $Ctx.Guides.Count, -1, -1, -1, -1, -1, @(Get-CustomizationTools).Count, -1, -1)
 
         # The item Content becomes a DockPanel below, so the labels are no longer
         # readable off the ListBox. Keep them where a handler can still find them.
@@ -16351,13 +16499,19 @@ Add-Type -AssemblyName System.Windows.Forms
             $panels = @($Ctx.Gui.Ui.OneClickPanel, $Ctx.Gui.Ui.TasksPanel, $Ctx.Gui.Ui.TweaksPanel,
                         $Ctx.Gui.Ui.AppsPanel, $Ctx.Gui.Ui.SearchAppsPanel,
                         $Ctx.Gui.Ui.PackagesPanel, $Ctx.Gui.Ui.StorePanel,
-                        $Ctx.Gui.Ui.ToolboxPanel, $Ctx.Gui.Ui.GuidesPanel, $Ctx.Gui.Ui.PersonalizePanel,
+                        $Ctx.Gui.Ui.ToolboxPanel, $Ctx.Gui.Ui.StartupPanel, $Ctx.Gui.Ui.WindowsAppsPanel,
+                        $Ctx.Gui.Ui.GuidesPanel, $Ctx.Gui.Ui.PersonalizePanel,
                         $Ctx.Gui.Ui.MousePanel, $Ctx.Gui.Ui.DriversPanel,
                         $Ctx.Gui.Ui.Cs2Panel, $Ctx.Gui.Ui.CsgoPanel,
                         $Ctx.Gui.Ui.CustomizationPanel, $Ctx.Gui.Ui.ProfilesPanel, $Ctx.Gui.Ui.SettingsPanel)
             for ($i = 0; $i -lt $panels.Count; $i++) {
                 $panels[$i].Visibility = if ($i -eq $sender.SelectedIndex) { 'Visible' } else { 'Collapsed' }
             }
+
+            # Read on every visit: other programs change both, and listing Store
+            # packages is too slow to make every launch pay for it.
+            if ($Ctx.Gui.Ui.StartupPanel.Visibility -eq 'Visible') { Update-GuiStartupRow }
+            if ($Ctx.Gui.Ui.WindowsAppsPanel.Visibility -eq 'Visible') { Update-GuiWindowsAppRow }
 
             # Sampling costs a CIM round trip a second, so it only runs while the
             # page is on screen. Leaving the page stops the clock; coming back takes
@@ -16382,6 +16536,14 @@ Add-Type -AssemblyName System.Windows.Forms
         $ui.BtnTweakAll.Add_Click({ foreach ($r in $Ctx.Gui.Rows.Tweaks) { $r.CheckBox.IsChecked = $true } })
         $ui.BtnTweakNone.Add_Click({ foreach ($r in $Ctx.Gui.Rows.Tweaks) { $r.CheckBox.IsChecked = $false } })
         $ui.BtnAppNone.Add_Click({ foreach ($r in $Ctx.Gui.Rows.Apps) { $r.CheckBox.IsChecked = $false } })
+
+        # ---- Windows apps ------------------------------------------------------
+        $ui.BtnRemoveApps.Add_Click({
+            $apps = @(Get-CheckedItem -Rows $Ctx.Gui.Rows.WindowsApps)
+            if ($apps.Count -eq 0) { return }
+            Invoke-GuiWork -Label 'removing apps' -Work { Remove-WindowsApp -Apps $apps }
+            Update-GuiWindowsAppRow
+        })
 
         # ---- drivers -----------------------------------------------------------
         $ui.BtnDriverRefresh.Add_Click({ Update-GuiDriverRow })
@@ -16828,7 +16990,7 @@ Add-Type -AssemblyName System.Windows.Forms
         if (-not $Ctx.Gui) { & $Work; return }
 
         $ui = $Ctx.Gui.Ui
-        $buttons = @('BtnOneClick', 'BtnApply', 'BtnRevert', 'BtnInstall', 'BtnStoreInstall', 'BtnStoreRefresh', 'BtnRunProfile', 'BtnSaveProfile')
+        $buttons = @('BtnOneClick', 'BtnApply', 'BtnRevert', 'BtnInstall', 'BtnStoreInstall', 'BtnStoreRefresh', 'BtnRunProfile', 'BtnSaveProfile', 'BtnRemoveApps')
         foreach ($name in $buttons) { $ui[$name].IsEnabled = $false }
 
         $ui.StatusText.Text = $Label
@@ -17312,4 +17474,4 @@ Add-Type -AssemblyName System.Windows.Forms
         Restore-ConsoleEncoding -Previous $previousEncoding
     }
 
-} $PSBoundParameters '2.1.0' $SourceUrl '57ae9cd36d'
+} $PSBoundParameters '2.1.0' $SourceUrl '9353e0d976'

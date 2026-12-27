@@ -1887,6 +1887,71 @@ Test-Case 'no function is defined twice across src/' {
 }
 
 if (Test-StaApartment) {
+    Test-Case 'the Startup apps page lists entries and its button switches one' {
+        Import-WpfAssembly
+        $realSources, $realPath = $StartupSources, $StartupApprovedPath
+        $sub = $TestKey -replace '^HKEY_CURRENT_USER\\'
+        $StartupSources = @([pscustomobject]@{ Hive = 'HKEY_CURRENT_USER'; Run = "$sub\GuiRun"; Approved = 'Run' })
+        $StartupApprovedPath = "$sub\GuiApproved"
+        Set-RegistryValue -Path "$TestKey\GuiRun" -Name 'Demo' -Type 'String' -Value 'demo.exe'
+
+        $gui = New-GuiWindow
+        try {
+            $gui.Ui.NavList.SelectedIndex = [Array]::IndexOf($gui.NavNames, 'Startup apps')
+            Assert-Equal 'Visible' ([string]$gui.Ui.StartupPanel.Visibility)
+            # A header and the one row.
+            Assert-Equal 2 $gui.Ui.StartupRows.Children.Count
+
+            $button = $gui.Ui.StartupRows.Children[1].Child.Children | Where-Object { $_ -is [Windows.Controls.Button] }
+            Assert-Equal 'Turn off' $button.Content
+            $button.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Button]::ClickEvent)))
+            Assert-Equal $false @(Get-StartupApp)[0].Enabled
+            $button = $gui.Ui.StartupRows.Children[1].Child.Children | Where-Object { $_ -is [Windows.Controls.Button] }
+            Assert-Equal 'Turn on' $button.Content
+        }
+        finally {
+            $gui.Window.Close()
+            $StartupSources, $StartupApprovedPath = $realSources, $realPath
+        }
+    }
+
+    Test-Case 'the Windows apps page removes what is ticked, asks first, and offers it back' {
+        Import-WpfAssembly
+        $fake = @{ installed = @('Microsoft.BingNews', 'Microsoft.BingWeather', 'Microsoft.WindowsStore'); asked = ''; answer = $false }
+        function Get-AppxPackage {
+            foreach ($name in $fake.installed) { [pscustomobject]@{ Name = $name; PackageFullName = $name; PackageFamilyName = "${name}_fam" } }
+        }
+        function Remove-AppxPackage { param($Package, $ErrorAction) $fake.installed = @($fake.installed | Where-Object { $_ -ne $Package }) }
+        function Add-AppxPackage { param([switch]$RegisterByFamilyName, $MainPackage, $ErrorAction) $fake.installed += ($MainPackage -replace '_fam$') }
+
+        $gui = New-GuiWindow
+        $Ctx.ConfirmSink = { param($message, $defaultYes) $fake.asked = $message; $fake.answer }
+        $click = { param($button) $button.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Button]::ClickEvent))) }
+        try {
+            $gui.Ui.NavList.SelectedIndex = [Array]::IndexOf($gui.NavNames, 'Windows apps')
+            Assert-Equal 'Visible' ([string]$gui.Ui.WindowsAppsPanel.Visibility)
+            Assert-Equal 'News,Weather' (@($Ctx.Gui.Rows.WindowsApps | ForEach-Object { $_.Item.Name }) -join ',')
+            Assert-Equal $false $gui.Ui.BtnRemoveApps.IsEnabled
+
+            $Ctx.Gui.Rows.WindowsApps[0].CheckBox.IsChecked = $true
+            Assert-Equal 'Remove 1' $gui.Ui.BtnRemoveApps.Content
+            & $click $gui.Ui.BtnRemoveApps
+            Assert-True ($fake.asked -match 'News.*deleted') "the question was: $($fake.asked)"
+            Assert-Equal 3 $fake.installed.Count 'answering no still removed the app'
+
+            $fake.answer = $true
+            $Ctx.Gui.Rows.WindowsApps[0].CheckBox.IsChecked = $true
+            & $click $gui.Ui.BtnRemoveApps
+            Assert-Equal 'Weather' (@($Ctx.Gui.Rows.WindowsApps | ForEach-Object { $_.Item.Name }) -join ',')
+
+            $rows = $gui.Ui.WindowsAppRows.Children
+            $restore = $rows[$rows.Count - 1].Child.Children | Where-Object { $_ -is [Windows.Controls.Button] }
+            & $click $restore
+            Assert-Equal 'News,Weather' (@($Ctx.Gui.Rows.WindowsApps | ForEach-Object { $_.Item.Name }) -join ',')
+        }
+        finally { $gui.Window.Close() }
+    }
+
     Test-Case 'the window has a Customization page with one row per tool' {
         Import-WpfAssembly
         $gui = New-GuiWindow
