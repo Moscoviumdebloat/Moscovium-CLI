@@ -5,7 +5,7 @@
 
         irm https://raw.githubusercontent.com/Moscoviumdebloat/Moscovium-CLI/main/moscovium.ps1 | iex
 
-    Build 8e9198684b  (a digest of src/ and data/ - same sources, same id).
+    Build 57ae9cd36d  (a digest of src/ and data/ - same sources, same id).
     Check with:  .\moscovium.ps1 -Version
 
     GENERATED FILE - do not edit.
@@ -5516,7 +5516,7 @@ param(
     }
 
     function Get-DownloadPath {
-        param([Parameter(Mandatory)][string]$Url, [Parameter(Mandatory)][string]$AppName)
+        param([Parameter(Mandatory)][string]$Url)
 
         $leaf = ''
         try { $leaf = [IO.Path]::GetFileName(([Uri]$Url).LocalPath) } catch { }
@@ -5634,7 +5634,7 @@ param(
             $url = Resolve-LatestDownloadUrl -PageUrl $App.resolvePageUrl -Pattern $App.resolvePattern -Fallback $App.downloadUrl
         }
 
-        $destination = Get-DownloadPath -Url $url -AppName $App.name
+        $destination = Get-DownloadPath -Url $url
         Write-Step "Downloading $($App.name)"
         Write-Info $url
 
@@ -9524,7 +9524,7 @@ Add-Type -AssemblyName System.Windows.Forms
         return @($rows)
     }
 
-    function Sort-TaskProcess {
+    function Get-SortedTaskProcess {
         param(
             [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Processes,
             [string]$Key = 'cpu'
@@ -9653,7 +9653,7 @@ Add-Type -AssemblyName System.Windows.Forms
             $rows = @(Get-ProcessLoad -Previous $Monitor.PreviousProc -Current $procRaw `
                 -ElapsedSeconds $elapsed -Cores $Monitor.Cores)
             $Monitor.PreviousProc = $procRaw
-            $Monitor.Processes = @(Sort-TaskProcess -Processes $rows -Key $Monitor.SortKey)
+            $Monitor.Processes = @(Get-SortedTaskProcess -Processes $rows -Key $Monitor.SortKey)
         }
         catch { $errors.Add("Process list unavailable: $($_.Exception.Message)") }
 
@@ -12161,9 +12161,6 @@ Add-Type -AssemblyName System.Windows.Forms
     # Deliberately no "install all drivers" - see the note at the top of 47-Drivers.
     function Show-DriverMenu {
         while ($true) {
-            $adapters = @()
-            try { $adapters = @(Get-GraphicsAdapter) } catch { }
-
             $problems = @()
             try { $problems = @(Get-DriverProblemDevice) } catch { }
 
@@ -16504,7 +16501,7 @@ Add-Type -AssemblyName System.Windows.Forms
                 default  { 'cpu' }
             }
             # Re-sort what we already have rather than waiting a whole tick.
-            $Ctx.Gui.Monitor.Processes = @(Sort-TaskProcess -Processes @($Ctx.Gui.Monitor.Processes) -Key $Ctx.Gui.Monitor.SortKey)
+            $Ctx.Gui.Monitor.Processes = @(Get-SortedTaskProcess -Processes @($Ctx.Gui.Monitor.Processes) -Key $Ctx.Gui.Monitor.SortKey)
             Update-GuiTaskSample
         })
 
@@ -17315,4 +17312,4 @@ Add-Type -AssemblyName System.Windows.Forms
         Restore-ConsoleEncoding -Previous $previousEncoding
     }
 
-} $PSBoundParameters '2.1.0' $SourceUrl '8e9198684b'
+} $PSBoundParameters '2.1.0' $SourceUrl '57ae9cd36d'

@@ -45,7 +45,10 @@ function Get-SourceBuildId {
     $inputs = @(Get-ChildItem -LiteralPath $SrcDir -Filter '*.ps1' -File) +
               @(Get-ChildItem -LiteralPath $DataDir -File)
 
-    $parts = foreach ($file in ($inputs | Sort-Object -Property Name)) {
+    # Ordinal: Sort-Object orders 'a-b' and 'a.b' differently in 5.1 and 7.
+    [Array]::Sort([string[]]$inputs.Name, $inputs, [StringComparer]::Ordinal)
+
+    $parts = foreach ($file in $inputs) {
         $content = [string](Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8)
         # Normalise endings so the id does not depend on how the tree was checked out.
         $file.Name + "`n" + ($content -replace "`r`n", "`n")

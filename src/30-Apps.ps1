@@ -123,7 +123,7 @@ function Resolve-LatestDownloadUrl {
 }
 
 function Get-DownloadPath {
-    param([Parameter(Mandatory)][string]$Url, [Parameter(Mandatory)][string]$AppName)
+    param([Parameter(Mandatory)][string]$Url)
 
     $leaf = ''
     try { $leaf = [IO.Path]::GetFileName(([Uri]$Url).LocalPath) } catch { }
@@ -241,7 +241,7 @@ function Install-FromDownload {
         $url = Resolve-LatestDownloadUrl -PageUrl $App.resolvePageUrl -Pattern $App.resolvePattern -Fallback $App.downloadUrl
     }
 
-    $destination = Get-DownloadPath -Url $url -AppName $App.name
+    $destination = Get-DownloadPath -Url $url
     Write-Step "Downloading $($App.name)"
     Write-Info $url
 

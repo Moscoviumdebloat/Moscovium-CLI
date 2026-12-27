@@ -515,7 +515,7 @@ function Get-ProcessLoad {
     return @($rows)
 }
 
-function Sort-TaskProcess {
+function Get-SortedTaskProcess {
     param(
         [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Processes,
         [string]$Key = 'cpu'
@@ -644,7 +644,7 @@ function Update-TaskMonitor {
         $rows = @(Get-ProcessLoad -Previous $Monitor.PreviousProc -Current $procRaw `
             -ElapsedSeconds $elapsed -Cores $Monitor.Cores)
         $Monitor.PreviousProc = $procRaw
-        $Monitor.Processes = @(Sort-TaskProcess -Processes $rows -Key $Monitor.SortKey)
+        $Monitor.Processes = @(Get-SortedTaskProcess -Processes $rows -Key $Monitor.SortKey)
     }
     catch { $errors.Add("Process list unavailable: $($_.Exception.Message)") }
 

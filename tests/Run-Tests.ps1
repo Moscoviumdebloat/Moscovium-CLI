@@ -2761,13 +2761,13 @@ Test-Case 'sorting and filtering the process list' {
         [pscustomobject]@{ Id = 20; Name = 'mid';   Cpu = 5.0;  CpuKnown = $true; WorkingSet = 900.0; Threads = 1; CpuSeconds = 1.0 }
     )
 
-    Assert-Equal 10 (@(Sort-TaskProcess -Processes $rows -Key 'cpu')[0].Id)
-    Assert-Equal 20 (@(Sort-TaskProcess -Processes $rows -Key 'mem')[0].Id)
-    Assert-Equal 10 (@(Sort-TaskProcess -Processes $rows -Key 'pid')[0].Id)
-    Assert-Equal 'alpha' (@(Sort-TaskProcess -Processes $rows -Key 'name')[0].Name)
+    Assert-Equal 10 (@(Get-SortedTaskProcess -Processes $rows -Key 'cpu')[0].Id)
+    Assert-Equal 20 (@(Get-SortedTaskProcess -Processes $rows -Key 'mem')[0].Id)
+    Assert-Equal 10 (@(Get-SortedTaskProcess -Processes $rows -Key 'pid')[0].Id)
+    Assert-Equal 'alpha' (@(Get-SortedTaskProcess -Processes $rows -Key 'name')[0].Name)
 
     # An unknown key falls back to CPU rather than throwing mid-refresh.
-    Assert-Equal 10 (@(Sort-TaskProcess -Processes $rows -Key 'nonsense')[0].Id)
+    Assert-Equal 10 (@(Get-SortedTaskProcess -Processes $rows -Key 'nonsense')[0].Id)
 
     Assert-Equal 3 (@(Select-TaskProcess -Processes $rows -Filter '').Count)
     Assert-Equal 3 (@(Select-TaskProcess -Processes $rows -Filter '   ').Count)

@@ -649,9 +649,6 @@ function Show-CustomizationMenu {
 # Deliberately no "install all drivers" - see the note at the top of 47-Drivers.
 function Show-DriverMenu {
     while ($true) {
-        $adapters = @()
-        try { $adapters = @(Get-GraphicsAdapter) } catch { }
-
         $problems = @()
         try { $problems = @(Get-DriverProblemDevice) } catch { }
 

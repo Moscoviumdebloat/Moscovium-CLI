@@ -1694,7 +1694,7 @@ function New-GuiWindow {
             default  { 'cpu' }
         }
         # Re-sort what we already have rather than waiting a whole tick.
-        $Ctx.Gui.Monitor.Processes = @(Sort-TaskProcess -Processes @($Ctx.Gui.Monitor.Processes) -Key $Ctx.Gui.Monitor.SortKey)
+        $Ctx.Gui.Monitor.Processes = @(Get-SortedTaskProcess -Processes @($Ctx.Gui.Monitor.Processes) -Key $Ctx.Gui.Monitor.SortKey)
         Update-GuiTaskSample
     })
 
