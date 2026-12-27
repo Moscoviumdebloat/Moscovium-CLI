@@ -1,6 +1,7 @@
 # =============================================================================
 # Optimization tools that are not tweaks: presets, the system scan, the
-# before/after benchmark, startup apps, DNS, cleanup and app removal.
+# before/after benchmark, ping, drive health, startup apps, per-game settings,
+# DNS, cleanup and app removal.
 # =============================================================================
 
 # -----------------------------------------------------------------------------
@@ -23,6 +24,9 @@ function Invoke-Preset {
     if (Confirm-Action "Apply these $($tweaks.Count) tweaks?" -DefaultYes) { Invoke-Tweaks -Tweaks $tweaks -Mode Apply }
 }
 
+# Integrated Intel and AMD graphics are not worth a gaming preset.
+$GamingGpuPattern = 'GeForce|RTX|Radeon RX|Arc\W+[AB]\d'
+
 function Get-SystemProfile {
     $media = 'unknown'
     try {
@@ -36,8 +40,8 @@ function Get-SystemProfile {
         RamGB   = [Math]::Round((Get-MemorySample).Total / 1GB)
         Media   = $media
         Gpus    = @(Get-GraphicsAdapter | ForEach-Object { $_.Name })
-        # Integrated Intel and AMD graphics are not worth a gaming preset.
-        Gaming  = @(Get-GraphicsAdapter | Where-Object { $_.Name -match 'GeForce|RTX|Radeon RX|Arc\W+[AB]\d' }).Count -gt 0
+        Gaming  = @(Get-GraphicsAdapter | Where-Object { $_.Name -match $GamingGpuPattern }).Count -gt 0
+        Build   = [Environment]::OSVersion.Version.Build
     }
 }
 
@@ -50,15 +54,24 @@ function Get-RecommendedPresetId {
     return 'safe'
 }
 
+# Some tweaks turn off things older Windows versions do not have.
+function Test-TweakFitsBuild {
+    param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][int]$Build)
+    $needs = $Ctx.MinBuild.PSObject.Properties[$Name]
+    return (-not $needs -or $Build -ge $needs.Value)
+}
+
 function Show-SystemScan {
     $system = Get-SystemProfile
     $kind = if ($system.Laptop) { 'laptop' } else { 'desktop' }
     Write-Info "$kind, $($system.RamGB) GB RAM, system drive: $($system.Media)"
     foreach ($gpu in $system.Gpus) { Write-Info $gpu }
+    Write-Info "Windows $(if ($system.Build -ge 22000) { '11' } else { '10' }), build $($system.Build)"
+    if ($system.Build -lt 22000) { Write-Warn 'Microsoft stopped supporting Windows 10 in October 2025. Windows 11 matters more than any tweak here.' }
 
     $id = Get-RecommendedPresetId -System $system
     $preset = $Ctx.Presets | Where-Object { $_.id -eq $id }
-    $missing = @($Ctx.Tweaks | Where-Object { $preset.tweaks -contains $_.name -and (Get-TweakStatus -Tweak $_) -in @('NotApplied', 'Partial') })
+    $missing = @($Ctx.Tweaks | Where-Object { $preset.tweaks -contains $_.name -and (Test-TweakFitsBuild -Name $_.name -Build $system.Build) -and (Get-TweakStatus -Tweak $_) -in @('NotApplied', 'Partial') })
 
     Write-Line ''
     if ($missing.Count -eq 0) { Write-Ok "Everything in the $($preset.name) preset is already applied." }
@@ -69,7 +82,7 @@ function Show-SystemScan {
     }
 
     if ($system.Media -eq 'HDD') { Write-Info "Windows runs from a hard drive: 'Disable SysMain' may help, an SSD would help far more." }
-    $startup = @(Get-StartupApp | Where-Object { $_.Enabled }).Count
+    $startup = @(Get-StartupApp | Where-Object { $_.Enabled -and -not $_.Task }).Count
     if ($startup -gt 8) { Write-Info "$startup apps start with Windows. Trim them with -Startup." }
 }
 
@@ -78,6 +91,77 @@ function Show-SystemScan {
 #
 # What a debloat can plausibly change, and nothing more. Not a frame rate.
 # -----------------------------------------------------------------------------
+
+function Measure-Latency {
+    param([Parameter(Mandatory)][string]$Address, [int]$Count = 20)
+
+    $times = [System.Collections.Generic.List[double]]::new()
+    $ping = New-Object Net.NetworkInformation.Ping
+    try {
+        for ($i = 0; $i -lt $Count; $i++) {
+            try {
+                $reply = $ping.Send($Address, 1000)
+                if ($reply.Status -eq 'Success') { $times.Add($reply.RoundtripTime) }
+                # Do not spend a second each on an address that never answers.
+                elseif ($i -eq 2 -and $times.Count -eq 0) { break }
+            }
+            catch { Write-Log "Ping ${Address}: $($_.Exception.Message)" 'WARN'; break }
+            Start-Sleep -Milliseconds 100
+        }
+    }
+    finally { $ping.Dispose() }
+
+    if ($times.Count -eq 0) { return $null }
+
+    # Jitter is how much each reply differs from the one before it.
+    $steps = @(for ($i = 1; $i -lt $times.Count; $i++) { [Math]::Abs($times[$i] - $times[$i - 1]) })
+    [pscustomobject]@{
+        Average = [Math]::Round(($times | Measure-Object -Average).Average, 1)
+        Jitter  = $(if ($steps.Count) { [Math]::Round(($steps | Measure-Object -Average).Average, 1) } else { 0 })
+        Loss    = [Math]::Round(100 * ($Count - $times.Count) / $Count)
+    }
+}
+
+function Test-Ping {
+    $router = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue |
+        Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1 -ExpandProperty NextHop
+
+    $results = @{}
+    foreach ($target in @(@('router', $router), @('internet', '1.1.1.1'))) {
+        if (-not $target[1] -or $target[1] -eq '0.0.0.0') { continue }
+        $result = Measure-Latency -Address $target[1]
+        $results[$target[0]] = $result
+        $text = if ($result) { "$($result.Average) ms, jitter $($result.Jitter) ms, $($result.Loss)% lost" } else { 'no answer' }
+        Write-Info ('{0,-10} {1,-16} {2}' -f $target[0], $target[1], $text)
+    }
+
+    # Routers answer pings when they get round to it, so a slow one only counts
+    # when what lies behind it suffers too.
+    $local, $far = $results['router'], $results['internet']
+    if ($local -and $far -and (($local.Loss -gt 0 -and $far.Loss -gt 0) -or ($local.Average -gt 10 -and $far.Average -ge $local.Average))) {
+        Write-Info 'The trouble starts between this PC and the router. Try a cable, or move closer.'
+    }
+    Write-Info 'A game server is further away than this. Compare runs with each other, not with your in-game ping.'
+}
+
+function Show-DriveHealth {
+    foreach ($disk in @(Get-PhysicalDisk -ErrorAction Stop | Sort-Object DeviceId)) {
+        $line = "$($disk.FriendlyName)  $($disk.MediaType), $(Format-Bytes $disk.Size): $($disk.HealthStatus)"
+        if ($disk.HealthStatus -eq 'Healthy') { Write-Ok $line }
+        else { Write-Err "$line - back up this drive now." }
+
+        # Many drives report only some of these.
+        $counter = $disk | Get-StorageReliabilityCounter -ErrorAction SilentlyContinue
+        if (-not $counter) { continue }
+        $parts = @(
+            if ($null -ne $counter.Wear -and $disk.MediaType -eq 'SSD') { "$($counter.Wear)% worn" }
+            if ($counter.Temperature) { "$($counter.Temperature) C" }
+            if ($counter.PowerOnHours) { "$($counter.PowerOnHours) hours on" }
+            if ($counter.ReadErrorsUncorrected) { "$($counter.ReadErrorsUncorrected) unreadable" }
+        )
+        if ($parts.Count) { Write-Info ($parts -join ', ') }
+    }
+}
 
 function Get-BenchmarkSample {
     $first = Get-CpuRawSample
@@ -93,6 +177,8 @@ function Get-BenchmarkSample {
     }
     catch { Write-Log "No boot time: $($_.Exception.Message)" }
 
+    $ping = Measure-Latency -Address '1.1.1.1'
+
     [pscustomobject]@{
         taken     = (Get-Date).ToString('yyyy-MM-dd HH:mm')
         ramMB     = [Math]::Round((Get-MemorySample).Used / 1MB)
@@ -100,6 +186,8 @@ function Get-BenchmarkSample {
         services  = @(Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Running' }).Count
         cpu       = [Math]::Round($cpu.Total, 1)
         bootSec   = $boot
+        pingMs    = $(if ($ping) { $ping.Average })
+        jitterMs  = $(if ($ping) { $ping.Jitter })
     }
 }
 
@@ -119,13 +207,16 @@ function Invoke-Benchmark {
 
     foreach ($row in @(
         @('RAM in use (MB)', 'ramMB'), @('Processes', 'processes'), @('Running services', 'services'),
-        @('CPU load (%)', 'cpu'), @('Last boot (s)', 'bootSec')
+        @('CPU load (%)', 'cpu'), @('Last boot (s)', 'bootSec'),
+        @('Ping (ms)', 'pingMs'), @('Jitter (ms)', 'jitterMs')
     )) {
         $value = $now.($row[1])
-        if ($null -eq $value) { Write-Info "$($row[0].PadRight(20)) needs administrator"; continue }
+        if ($null -eq $value) { Write-Info "$($row[0].PadRight(20)) $(if ($row[1] -eq 'bootSec') { 'needs administrator' } else { 'no answer' })"; continue }
 
         $change = ''
-        if ($base -and $null -ne $base.($row[1])) { $change = '{0:+0.#;-0.#;no change}' -f ($value - $base.($row[1])) }
+        # A first run from an older version has no ping.
+        $before = if ($base -and $base.PSObject.Properties[$row[1]]) { $base.($row[1]) }
+        if ($null -ne $before) { $change = '{0:+0.#;-0.#;no change}' -f ($value - $before) }
         Write-Info ('{0} {1,-10} {2}' -f $row[0].PadRight(20), $value, $change)
     }
 
@@ -152,6 +243,24 @@ $StartupSources = @(
     [pscustomobject]@{ Hive = 'HKEY_CURRENT_USER';  Run = ''; Approved = 'StartupFolder'; Folder = 'Startup' }
     [pscustomobject]@{ Hive = 'HKEY_LOCAL_MACHINE'; Run = ''; Approved = 'StartupFolder'; Folder = 'CommonStartup' }
 )
+
+# Programs' own scheduled tasks: updaters, mostly. Windows' are left out, since
+# turning off the wrong one breaks things quietly.
+function Get-ProgramTask {
+    param($Folder)
+
+    if (-not $Folder) {
+        $service = New-Object -ComObject 'Schedule.Service'
+        $service.Connect()
+        $Folder = $service.GetFolder('\')
+    }
+
+    # 1 includes hidden tasks.
+    foreach ($task in $Folder.GetTasks(1)) { [pscustomobject]@{ Name = $task.Name; Path = $task.Path; Enabled = $task.Enabled } }
+    foreach ($child in $Folder.GetFolders(0)) {
+        if ($child.Path -notin @('\Microsoft', '\SoftLanding')) { Get-ProgramTask -Folder $child }
+    }
+}
 
 function Get-StartupApp {
     foreach ($source in $StartupSources) {
@@ -181,11 +290,15 @@ function Get-StartupApp {
             $state = Get-RegistryValueSnapshot -Path $path -Name $entry.Name
             [pscustomobject]@{
                 Name = $entry.Name; Command = $entry.Command; Approved = $path
-                NeedsAdmin = ($source.Hive -eq 'HKEY_LOCAL_MACHINE')
+                NeedsAdmin = ($source.Hive -eq 'HKEY_LOCAL_MACHINE'); Task = $false
                 # Absent means enabled; otherwise an odd first byte is off.
                 Enabled = -not ($state.existed -and ([byte[]]$state.value)[0] % 2)
             }
         }
+    }
+
+    foreach ($task in @(Get-ProgramTask)) {
+        [pscustomobject]@{ Name = $task.Name; Command = $task.Path; Approved = ''; NeedsAdmin = $true; Task = $true; Enabled = $task.Enabled }
     }
 }
 
@@ -195,7 +308,16 @@ function Set-StartupApp {
     $verb = if ($Enabled) { 'on' } else { 'off' }
     if ($App.Enabled -eq $Enabled) { Write-Info "$($App.Name) is already $verb."; return }
     if ($Ctx.DryRun) { Write-Info "would turn $($App.Name) $verb at startup"; return }
-    if ($App.NeedsAdmin -and -not $Ctx.IsAdmin) { Write-Err "$($App.Name) starts for every user, so changing it needs administrator."; return }
+    if ($App.NeedsAdmin -and -not $Ctx.IsAdmin) { Write-Err "$($App.Name) is not just yours, so changing it needs administrator."; return }
+
+    if ($App.Task) {
+        try {
+            Set-TweakValue -Item ([pscustomobject]@{ type = 'Task'; path = $App.Command; name = 'State'; value = $(if ($Enabled) { 'Enabled' } else { 'Disabled' }) })
+            Write-Ok "Scheduled task $($App.Name) is $verb."
+        }
+        catch { Write-Err "$($App.Name) - $($_.Exception.Message)" }
+        return
+    }
 
     $bytes = New-Object byte[] 12
     $bytes[0] = if ($Enabled) { 2 } else { 3 }
@@ -222,14 +344,76 @@ function Set-StartupAppByName {
 
 function Show-StartupApp {
     Write-SectionHeading 'Startup apps'
-    foreach ($app in @(Get-StartupApp | Sort-Object Name)) {
+    foreach ($app in @(Get-StartupApp | Sort-Object Task, Name)) {
         $glyph, $color = if ($app.Enabled) { (Get-Glyph 'Checked'), (Get-Color 'Ok') } else { (Get-Glyph 'Unchecked'), (Get-Color 'Muted') }
         Write-Line "  $glyph " -Color $color -NoNewline
         Write-Line $app.Name
-        Write-Info $app.Command
+        Write-Info "$(if ($app.Task) { 'scheduled task: ' })$($app.Command)"
     }
     Write-Line ''
     Write-Info 'Change with:  -DisableStartup <names>   -EnableStartup <names>'
+}
+
+# -----------------------------------------------------------------------------
+# Per-game settings
+#
+# Ordinary tweaks built around one .exe, so snapshots and undo come for free.
+# -----------------------------------------------------------------------------
+
+$GameSettings = [ordered]@{
+    gpu        = 'Use the high-performance GPU'
+    priority   = 'High CPU priority'
+    fullscreen = 'Turn off fullscreen optimizations'
+}
+
+function Resolve-GamePath {
+    param([Parameter(Mandatory)][string]$Path)
+
+    $file = Get-Item -LiteralPath $Path.Trim('"') -ErrorAction SilentlyContinue
+    if (-not $file -or $file.PSIsContainer -or $file.Extension -ne '.exe') { throw "'$Path' is not an .exe file." }
+    return $file.FullName
+}
+
+function New-GameTweak {
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Setting)
+
+    $item = switch ($Setting) {
+        'gpu' { @{ path = $Path; name = 'GpuPreference'; type = 'DirectX'; value = '2' } }
+        'priority' {
+            # Windows keys this by file name, so it covers every copy of the game.
+            @{
+                path = "HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$(Split-Path -Leaf $Path)\PerfOptions"
+                name = 'CpuPriorityClass'; type = 'DWord'; value = 3
+            }
+        }
+        'fullscreen' {
+            # One string shared with the other compatibility options: add to it.
+            $layers = 'HKEY_CURRENT_USER\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers'
+            $flags = [string](Get-RegistryValueSnapshot -Path $layers -Name $Path).value
+            if (($flags -split '\s+') -notcontains 'DISABLEDXMAXIMIZEDWINDOWEDMODE') {
+                $flags = "$(if ($flags) { $flags } else { '~' }) DISABLEDXMAXIMIZEDWINDOWEDMODE"
+            }
+            @{ path = $layers; name = $Path; type = 'String'; value = $flags }
+        }
+        default { throw "No game setting '$Setting'. Known: $($GameSettings.Keys -join ', ')." }
+    }
+
+    [pscustomobject]@{
+        name = "Game ${Setting}: $Path"; description = $GameSettings[$Setting]; category = 'Gaming & Performance'
+        kind = 'Registry'; risk = 'Safe'; registry = @([pscustomobject]$item)
+    }
+}
+
+function Set-GameSetting {
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string[]]$Settings, [switch]$Revert)
+
+    $full = Resolve-GamePath -Path $Path
+    $tweaks = @(foreach ($setting in $Settings) { New-GameTweak -Path $full -Setting $setting })
+    # Reverting a game means whatever was set on it, not all three.
+    if ($Revert) { $tweaks = @($tweaks | Where-Object { Find-TweakBackup -TweakName $_.name }) }
+    if ($tweaks.Count -eq 0) { Write-Warn "Moscovium has not changed anything for $(Split-Path -Leaf $full)."; return }
+
+    Invoke-Tweaks -Tweaks $tweaks -Mode $(if ($Revert) { 'Revert' } else { 'Apply' })
 }
 
 # -----------------------------------------------------------------------------
@@ -501,20 +685,7 @@ function Show-RemovableApp {
 }
 
 # Name -> package family, for every app removed here.
-function Get-RemovedApp {
-    $removed = @{}
-    $path = Join-Path $Ctx.StateDir 'removed-apps.json'
-    if (Test-Path -LiteralPath $path) {
-        (Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $removed[$_.Name] = $_.Value }
-    }
-    return $removed
-}
-
-function Save-RemovedApp {
-    param([Parameter(Mandatory)][hashtable]$Removed)
-    Initialize-State
-    [IO.File]::WriteAllText((Join-Path $Ctx.StateDir 'removed-apps.json'), ($Removed | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
-}
+function Get-RemovedApp { Get-StateTable -File 'removed-apps.json' }
 
 function Remove-WindowsApp {
     param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Apps)
@@ -530,7 +701,7 @@ function Remove-WindowsApp {
     foreach ($app in $Apps) {
         try {
             $removed[$app.Name] = $app.Family
-            Save-RemovedApp -Removed $removed
+            Save-StateTable -File 'removed-apps.json' -Table $removed
             Remove-AppxPackage -Package $app.FullName -ErrorAction Stop
             Write-Ok "$($app.Name) removed."
         }

@@ -475,6 +475,71 @@ Test-Case 'a packed DirectX setting changes one key and restores it' {
     finally { $DirectXKey = $realKey }
 }
 
+Test-Case 'the drift check finds what changed back, and nothing that was reverted or replaced' {
+    $realTweaks, $realBackups, $realState = $Ctx.Tweaks, $Ctx.BackupDir, $Ctx.StateDir
+    $Ctx.StateDir = Join-Path $realState 'drift'; $Ctx.BackupDir = Join-Path $Ctx.StateDir 'backups'
+    $make = { param($name, $value, $data) [pscustomobject]@{
+        name = $name; description = 'test only'; category = 'Advanced'; kind = 'Registry'; risk = 'Safe'
+        registry = @([pscustomobject]@{ path = "$TestKey\Drift"; name = $value; type = 'DWord'; value = $data }) } }
+    $Ctx.Tweaks = @((& $make 'Kept' 'a' 1), (& $make 'Undone' 'b' 1), (& $make 'Reverted' 'c' 1), (& $make 'Old choice' 'd' 1), (& $make 'New choice' 'd' 2))
+    try {
+        foreach ($tweak in $Ctx.Tweaks) { Invoke-TweakApply -Tweak $tweak -BackupRecord (New-BackupRecord); Start-Sleep -Milliseconds 5 }
+        Invoke-TweakRevert -Tweak $Ctx.Tweaks[2]
+        Assert-Equal 0 @(Get-DriftedTweak).Count 'nothing had changed yet'
+
+        Set-RegistryValue -Path "$TestKey\Drift" -Name 'b' -Type 'DWord' -Value 0
+        Assert-Equal 'Undone' (@(Get-DriftedTweak | ForEach-Object { $_.name }) -join ',')
+
+        # Applied again after a revert: it counts again.
+        Invoke-TweakApply -Tweak $Ctx.Tweaks[2] -BackupRecord (New-BackupRecord)
+        Set-RegistryValue -Path "$TestKey\Drift" -Name 'c' -Type 'DWord' -Value 0
+        Assert-Equal 'Reverted,Undone' (@(Get-DriftedTweak | ForEach-Object { $_.name } | Sort-Object) -join ',')
+    }
+    finally { $Ctx.Tweaks, $Ctx.BackupDir, $Ctx.StateDir = $realTweaks, $realBackups, $realState }
+}
+
+Test-Case 'per-game settings keep other compatibility flags and revert' {
+    $game = 'C:\Games\Moscovium Test\never-a-real-game.exe'
+    $layers = 'HKEY_CURRENT_USER\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers'
+    try {
+        Set-RegistryValue -Path $layers -Name $game -Type 'String' -Value '~ HIGHDPIAWARE'
+        # Twice: the second snapshot holds our own value.
+        foreach ($i in 1, 2) { Invoke-TweakApply -Tweak (New-GameTweak -Path $game -Setting 'fullscreen') -BackupRecord (New-BackupRecord) }
+        Assert-Equal '~ HIGHDPIAWARE DISABLEDXMAXIMIZEDWINDOWEDMODE' (Get-RegistryValueSnapshot -Path $layers -Name $game).value
+        $tweak = New-GameTweak -Path $game -Setting 'fullscreen'
+        Assert-Equal 'Applied' (Get-TweakStatus -Tweak $tweak)
+        Invoke-TweakRevert -Tweak $tweak
+        Assert-Equal '~ HIGHDPIAWARE' (Get-RegistryValueSnapshot -Path $layers -Name $game).value
+    }
+    finally { Remove-RegistryValue -Path $layers -Name $game }
+
+    Assert-Equal $true (Test-TweakNeedsAdmin -Tweak (New-GameTweak -Path $game -Setting 'priority'))
+    $threw = $false
+    try { Resolve-GamePath -Path $env:SystemRoot | Out-Null } catch { $threw = $true }
+    Assert-True $threw 'a folder was accepted as a game'
+}
+
+Test-Case 'GPU interrupts change only where the driver declares them' {
+    $fake = @{ id = 'PCI\VEN_TEST' }
+    function Get-GraphicsAdapter { [pscustomobject]@{ Name = 'GeForce Test'; DeviceId = $fake.id } }
+    function Get-GpuInterruptPath { param($DeviceId) "$TestKey\$($DeviceId -replace '\\', '-')" }
+    $tweak = $Ctx.Tweaks | Where-Object { $_.name -eq 'GPU Message Signaled Interrupts' }
+    Assert-Equal 'Unknown' (Get-TweakStatus -Tweak $tweak) 'offered with no driver support'
+
+    $path = Get-GpuInterruptPath $fake.id
+    Set-RegistryValue -Path $path -Name 'MSISupported' -Type 'DWord' -Value 0
+    $wasAdmin = $Ctx.IsAdmin
+    $Ctx.IsAdmin = $true; $Ctx.Failed = 0
+    try {
+        foreach ($i in 1, 2) { Invoke-TweakApply -Tweak $tweak -BackupRecord (New-BackupRecord) }
+        Assert-Equal 1 (Get-RegistryValueSnapshot -Path $path -Name 'MSISupported').value
+        Invoke-TweakRevert -Tweak $tweak
+        Assert-Equal 0 (Get-RegistryValueSnapshot -Path $path -Name 'MSISupported').value
+        Assert-Equal 0 $Ctx.Failed
+    }
+    finally { $Ctx.IsAdmin = $wasAdmin }
+}
+
 Test-Case 'services, tasks and power settings read back, and missing ones are skipped' {
     # Read-only: changing these needs administrator.
     Assert-True ((Get-TweakValueSnapshot -Item ([pscustomobject]@{ path = 'Winmgmt'; name = 'StartType'; type = 'Service' })).value -in @('auto', 'demand')) 'could not read a service'
@@ -1102,6 +1167,39 @@ Test-Case 'a startup app turns off and on without losing its entry' {
         Assert-Equal 'demo.exe' @(Get-StartupApp)[0].Command
     }
     finally { $StartupSources, $StartupApprovedPath = $realSources, $realPath }
+}
+
+Test-Case 'a program scheduled task switches through the startup list' {
+    $fake = @{ task = [pscustomobject]@{ Name = 'Demo Updater'; Path = '\Demo\Demo Updater'; Enabled = $true } }
+    function Get-ProgramTask { $fake.task }
+    function Get-ScheduledTaskObject { param($Path) if ($Path -eq $fake.task.Path) { $fake.task } }
+
+    $wasAdmin = $Ctx.IsAdmin
+    try {
+        $Ctx.IsAdmin = $false
+        Set-StartupAppByName -Names 'Demo Updater' -Enabled $false
+        Assert-Equal $true $fake.task.Enabled 'changed a task without administrator'
+        $Ctx.IsAdmin = $true
+        Set-StartupAppByName -Names 'Demo Updater' -Enabled $false
+        Assert-Equal $false $fake.task.Enabled
+    }
+    finally { $Ctx.IsAdmin = $wasAdmin }
+}
+
+Test-Case 'only programs own scheduled tasks are listed' {
+    foreach ($task in @(Get-ProgramTask)) { Assert-True ($task.Path -notlike '\Microsoft\*') "listed $($task.Path)" }
+}
+
+Test-Case 'latency is measured, and an address that never answers is not an error' {
+    $local = Measure-Latency -Address '127.0.0.1' -Count 5
+    Assert-Equal 0 $local.Loss
+    Assert-True ($null -eq (Measure-Latency -Address '192.0.2.1' -Count 5)) 'a reserved address answered'
+}
+
+Test-Case 'the scan leaves out tweaks for a newer Windows' {
+    Assert-Equal $false (Test-TweakFitsBuild -Name 'Disable Recall' -Build 19045)
+    Assert-Equal $true  (Test-TweakFitsBuild -Name 'Disable Recall' -Build 26100)
+    Assert-Equal $true  (Test-TweakFitsBuild -Name 'Dark Theme' -Build 19045)
 }
 
 Test-Case 'cleaning a cache keeps the folder and never follows a link' {
@@ -1895,6 +1993,8 @@ if (Test-StaApartment) {
         $StartupApprovedPath = "$sub\GuiApproved"
         Set-RegistryValue -Path "$TestKey\GuiRun" -Name 'Demo' -Type 'String' -Value 'demo.exe'
 
+        function Get-ProgramTask { }
+
         $gui = New-GuiWindow
         try {
             $gui.Ui.NavList.SelectedIndex = [Array]::IndexOf($gui.NavNames, 'Startup apps')
@@ -1913,6 +2013,32 @@ if (Test-StaApartment) {
             $gui.Window.Close()
             $StartupSources, $StartupApprovedPath = $realSources, $realPath
         }
+    }
+
+    Test-Case 'the Game settings page switches one setting and back' {
+        Import-WpfAssembly
+        $realKey = $DirectXKey
+        $DirectXKey = "$TestKey\GuiGame"
+        $exe = Join-Path $Ctx.StateDir 'demo-game.exe'
+        [IO.File]::WriteAllText($exe, '')
+
+        $gui = New-GuiWindow
+        $button = { $gui.Ui.GameRows.Children[0].Child.Children | Where-Object { $_ -is [Windows.Controls.Button] } }
+        $click = New-Object Windows.RoutedEventArgs ([Windows.Controls.Button]::ClickEvent)
+        try {
+            $gui.Ui.NavList.SelectedIndex = [Array]::IndexOf($gui.NavNames, 'Game settings')
+            Assert-Equal 'Visible' ([string]$gui.Ui.GamePanel.Visibility)
+            Assert-Equal 0 $gui.Ui.GameRows.Children.Count
+            $gui.Ui.GamePath.Text = $exe
+            Assert-Equal $GameSettings.Count $gui.Ui.GameRows.Children.Count
+
+            (& $button).RaiseEvent($click)
+            Assert-Equal 'GpuPreference=2;' (Get-RegistryValueSnapshot -Path $DirectXKey -Name $exe).value
+            Assert-Equal 'Turn off' (& $button).Content
+            (& $button).RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Button]::ClickEvent)))
+            Assert-Equal $false (Get-RegistryValueSnapshot -Path $DirectXKey -Name $exe).existed
+        }
+        finally { $gui.Window.Close(); $DirectXKey = $realKey }
     }
 
     Test-Case 'the Windows apps page removes what is ticked, asks first, and offers it back' {

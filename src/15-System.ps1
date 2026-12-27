@@ -11,6 +11,10 @@
 #   PowerPlan     path = ActivePowerPlan    value = plan GUID
 #   Hibernation   path = Hibernation        value = on | off
 #   DirectX       path = value name         value = one key of a packed string
+#   GpuInterrupt  path = Gpu                value = 1 for MSI, 0 for line-based
+#
+# A snapshot's "scheme" pins what was changed when the path alone does not: the
+# power plan, or the graphics card.
 # =============================================================================
 
 # Our own copy of the hidden Ultimate Performance plan. A fixed GUID, so
@@ -21,7 +25,7 @@ $DirectXKey           = 'HKEY_CURRENT_USER\Software\Microsoft\DirectX\UserGpuPre
 
 function Test-SystemValueType {
     param([AllowNull()][string]$Type)
-    return $Type -in @('Service', 'Task', 'PowerSetting', 'PowerPlan', 'Hibernation', 'DirectX')
+    return $Type -in @('Service', 'Task', 'PowerSetting', 'PowerPlan', 'Hibernation', 'DirectX', 'GpuInterrupt')
 }
 
 function Invoke-SystemTool {
@@ -61,6 +65,11 @@ function Save-DirectXSetting {
     if ($Settings.Count -eq 0) { Remove-RegistryValue -Path $DirectXKey -Name $ValueName; return }
     $packed = -join @($Settings.Keys | ForEach-Object { "$_=$($Settings[$_]);" })
     Set-RegistryValue -Path $DirectXKey -Name $ValueName -Type 'String' -Value $packed
+}
+
+function Get-GpuInterruptPath {
+    param([Parameter(Mandatory)][string]$DeviceId)
+    "HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Enum\$DeviceId\Device Parameters\Interrupt Management\MessageSignaledInterruptProperties"
 }
 
 # $null means this PC has no such service, task or setting.
@@ -106,6 +115,18 @@ function Get-TweakValueSnapshot {
             }
         }
         'PowerPlan' { $current = Get-ActivePowerScheme }
+        'GpuInterrupt' {
+            # shortcut: one card, the gaming one if there is a choice. Loop over
+            # them when someone has two.
+            $gpu = @(Get-GraphicsAdapter | Where-Object { $_.DeviceId -like 'PCI\*' } |
+                Sort-Object { $_.Name -notmatch $GamingGpuPattern }) | Select-Object -First 1
+            if ($gpu) {
+                # Only where the driver put the value there. Forcing MSI on a
+                # card without it can leave the PC with no display.
+                $msi = Get-RegistryValueSnapshot -Path (Get-GpuInterruptPath $gpu.DeviceId) -Name $Item.name
+                if ($msi.existed) { $current = [int]$msi.value; $scheme = $gpu.DeviceId }
+            }
+        }
         'Hibernation' {
             $state = Get-RegistryValueSnapshot -Path 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Power' -Name 'HibernateEnabled'
             if ($state.existed) { $current = if ($state.value) { 'on' } else { 'off' } }
@@ -154,6 +175,13 @@ function Set-TweakValue {
                 Invoke-SystemTool 'powercfg.exe' @('/duplicatescheme', $UltimatePlanTemplate, $UltimatePlanCopy) | Out-Null
             }
             Invoke-SystemTool 'powercfg.exe' @('/setactive', $Item.value) | Out-Null
+        }
+        'GpuInterrupt' {
+            $gpu = Get-SnapshotScheme $Item
+            if (-not $gpu) { $gpu = (Get-TweakValueSnapshot -Item $Item).scheme }
+            $path = Get-GpuInterruptPath $gpu
+            if (-not (Get-RegistryValueSnapshot -Path $path -Name $Item.name).existed) { throw 'That graphics card is no longer in this PC.' }
+            Set-RegistryValue -Path $path -Name $Item.name -Type 'DWord' -Value $Item.value
         }
         'Hibernation' { Invoke-SystemTool 'powercfg.exe' @('/hibernate', $Item.value) | Out-Null }
         'DirectX' {

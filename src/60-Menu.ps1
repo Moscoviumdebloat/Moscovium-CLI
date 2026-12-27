@@ -519,18 +519,39 @@ function Show-ToolboxMenu {
 }
 
 function Show-StartupMenu {
-    $apps = @(Get-StartupApp | Sort-Object Name)
+    $apps = @(Get-StartupApp | Sort-Object Task, Name)
     if ($apps.Count -eq 0) { Write-Banner; Write-Info 'Nothing starts with Windows.'; Wait-ForKey; return }
 
     $result = Show-Selector -Items $apps -Title 'Startup apps' `
         -Subtitle 'Pick the ones to switch: on goes off, off goes on' `
         -Label { param($a) $a.Name } `
-        -Sublabel { param($a) $(if ($a.Enabled) { 'on' } else { 'off' }) + $(if ($a.NeedsAdmin) { ', all users' } else { '' }) }
+        -Sublabel { param($a) $(if ($a.Enabled) { 'on' } else { 'off' }) + $(if ($a.Task) { ', scheduled task' } elseif ($a.NeedsAdmin) { ', all users' }) }
 
     if (-not $result.Confirmed -or $result.Selected.Count -eq 0) { return }
 
     Write-Banner
     foreach ($app in $result.Selected) { Set-StartupApp -App $app -Enabled (-not $app.Enabled) }
+    Wait-ForKey
+}
+
+function Show-GameMenu {
+    Write-Banner
+    Write-Line '  Path to the game .exe: ' -Color Yellow -NoNewline
+    $path = Read-Host
+    if (-not $path) { return }
+    try { $path = Resolve-GamePath -Path $path }
+    catch { Write-Err $_.Exception.Message; Wait-ForKey; return }
+
+    $items = @(foreach ($id in $GameSettings.Keys) {
+        [pscustomobject]@{ Id = $id; Name = $GameSettings[$id]; On = (Get-TweakStatus -Tweak (New-GameTweak -Path $path -Setting $id)) -eq 'Applied' }
+    })
+    $result = Show-Selector -Items $items -Title (Split-Path -Leaf $path) `
+        -Subtitle 'Pick the ones to switch: on goes off, off goes on' `
+        -Label { param($i) $i.Name } -Sublabel { param($i) if ($i.On) { 'on' } else { 'off' } }
+    if (-not $result.Confirmed -or $result.Selected.Count -eq 0) { return }
+
+    Write-Banner
+    foreach ($item in $result.Selected) { Set-GameSetting -Path $path -Settings $item.Id -Revert:$item.On }
     Wait-ForKey
 }
 
@@ -989,7 +1010,8 @@ function Show-MainMenu {
         [pscustomobject]@{ Name = 'Tweaks';   Hint = "$($Ctx.Tweaks.Count) registry tweaks, apply or revert"; Action = 'tweaks' }
         [pscustomobject]@{ Name = 'Apps';     Hint = "$($Ctx.Apps.Count) curated packages";                    Action = 'apps' }
         [pscustomobject]@{ Name = 'Toolbox';  Hint = 'Scan, presets, benchmark, DNS, cleanup, debloat scripts'; Action = 'toolbox' }
-        [pscustomobject]@{ Name = 'Startup';  Hint = 'Choose which apps start with Windows';                  Action = 'startup' }
+        [pscustomobject]@{ Name = 'Startup';  Hint = 'Startup apps and programs'' scheduled tasks';           Action = 'startup' }
+        [pscustomobject]@{ Name = 'Game settings'; Hint = 'GPU, CPU priority and fullscreen for one game';      Action = 'game' }
         [pscustomobject]@{ Name = 'Remove apps'; Hint = 'Take out the Windows apps you do not use';             Action = 'removeapps' }
         [pscustomobject]@{ Name = 'Profiles'; Hint = 'Save or run a setup checklist';                          Action = 'profiles' }
         [pscustomobject]@{ Name = 'Search apps'; Hint = 'Find anything in winget, Chocolatey or Scoop';         Action = 'findapp' }
@@ -1024,6 +1046,7 @@ function Show-MainMenu {
             'apps'     { Show-AppMenu }
             'toolbox'  { Show-ToolboxMenu }
             'startup'  { Show-StartupMenu }
+            'game'     { Show-GameMenu }
             'removeapps' { Show-RemoveAppMenu }
             'profiles' { Show-ProfileMenu }
             'findapp'  { Show-AppSearchMenu }

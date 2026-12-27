@@ -58,6 +58,18 @@ function Get-ToolboxActions {
             Description = 'Records RAM, processes, services, CPU load and boot time, and compares with your first run.'
         }
         [pscustomobject]@{
+            Id = 'drift'; Name = 'Check: what changed back'; Admin = $false
+            Description = 'Finds tweaks you applied that a Windows update or another program has undone, and offers to apply them again.'
+        }
+        [pscustomobject]@{
+            Id = 'ping-test'; Name = 'Check: ping and packet loss'; Admin = $false
+            Description = 'Pings your router and the internet 20 times each, to show whether lag starts at home.'
+        }
+        [pscustomobject]@{
+            Id = 'drive-health'; Name = 'Check: drive health'; Admin = $true
+            Description = 'Health, wear, temperature and hours for each drive.'
+        }
+        [pscustomobject]@{
             Id = 'dns-test'; Name = 'DNS: test speed'; Admin = $false
             Description = 'Times Cloudflare, Quad9 and Google against the DNS you use now.'
         }
@@ -735,6 +747,9 @@ function Invoke-ToolboxAction {
             'scan'      { Show-SystemScan }
             'benchmark' { Invoke-Benchmark }
             'dns-test'  { Test-DnsSpeed }
+            'drift'     { Invoke-DriftCheck }
+            'ping-test' { Test-Ping }
+            'drive-health' { Show-DriveHealth }
             { $_ -like 'preset-*' } { Invoke-Preset -Id ($_ -replace '^preset-') }
             { $_ -like 'clean-*' }  { Invoke-Cleanup -Id ($_ -replace '^clean-') }
             { $_ -like 'dns-*' -and $_ -ne 'dns-test' } { Set-DnsProvider -Id ($_ -replace '^dns-') }

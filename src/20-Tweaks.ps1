@@ -242,6 +242,11 @@ function Invoke-TweakRevert {
             if (Remove-EmptyRegistryKey -Path $path) { Write-Log "Removed created key $path" }
         }
 
+        # Which backup was undone, so the drift check does not call it missing.
+        $reverted = Get-StateTable -File 'reverted.json'
+        $reverted[$Tweak.name] = Split-Path -Leaf $backup.File
+        Save-StateTable -File 'reverted.json' -Table $reverted
+
         Write-Ok "$($Tweak.name) - reverted"
         $Ctx.Applied++
     }
@@ -308,6 +313,45 @@ function Write-RunSummary {
     }
 
     $Ctx.Applied = 0; $Ctx.Skipped = 0; $Ctx.Failed = 0
+}
+
+# Tweaks applied here, never reverted, whose values have changed since. A value
+# that a newer tweak also sets is that tweak's business: switching from one power
+# plan to another is not drift.
+function Get-DriftedTweak {
+    $reverted = Get-StateTable -File 'reverted.json'
+    $seen = @{}
+    $claimed = @{}
+
+    foreach ($backup in @(Get-BackupRecords)) {
+        $file = Split-Path -Leaf $backup.File
+        foreach ($property in $backup.Record.entries.PSObject.Properties) {
+            if ($seen.ContainsKey($property.Name)) { continue }
+            $seen[$property.Name] = $true
+            if ($reverted[$property.Name] -eq $file) { continue }
+
+            $tweak = $Ctx.Tweaks | Where-Object { $_.name -eq $property.Name -and $_.kind -eq 'Registry' } | Select-Object -First 1
+            if (-not $tweak) { continue }
+
+            $changed = @($tweak.registry | Where-Object {
+                -not $claimed.ContainsKey("$($_.path)|$($_.name)") -and
+                -not (Test-RegistryValueApplied -Desired $_) -and
+                (Get-TweakValueSnapshot -Item $_)
+            })
+            foreach ($value in $tweak.registry) { $claimed["$($value.path)|$($value.name)"] = $true }
+            if ($changed.Count -gt 0) { $tweak }
+        }
+    }
+}
+
+function Invoke-DriftCheck {
+    $drifted = @(Get-DriftedTweak)
+    if ($drifted.Count -eq 0) { Write-Ok 'Everything you applied is still in place.'; return }
+
+    Write-Step "$($drifted.Count) tweak(s) you applied have changed since. A Windows update or another program can do that:"
+    foreach ($tweak in $drifted) { Write-Info "- $($tweak.name)" }
+    Write-TweakRisk -Tweaks $drifted
+    if (Confirm-Action "Apply these $($drifted.Count) again?") { Invoke-Tweaks -Tweaks $drifted -Mode Apply }
 }
 
 function Show-TweakStatus {

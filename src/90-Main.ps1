@@ -31,8 +31,10 @@ function Show-Help {
     Write-Line '    -Gui               open the graphical interface' -Color Gray
     Write-Line '    -Tasks             live task manager: CPU, memory, disk, network, processes' -Color Gray
     Write-Line '    -Toolbox <id>      run a toolbox action (see -List toolbox)' -Color Gray
-    Write-Line '    -Startup           list the apps that start with Windows' -Color Gray
+    Write-Line '    -Startup           list startup apps and programs'' scheduled tasks' -Color Gray
     Write-Line '    -DisableStartup <names>, -EnableStartup <names>  turn them off or on' -Color Gray
+    Write-Line '    -Game <exe> [-GameSettings gpu,priority,fullscreen]  settings for one game' -Color Gray
+    Write-Line '    -RevertGame <exe>  undo them' -Color Gray
     Write-Line '    -RemoveApp <names>, -RestoreApp <names>  Windows apps (see -List removable)' -Color Gray
     Write-Line '    -InstallManager <id>  install a package manager: choco or scoop' -Color Gray
     Write-Line '    -Customize <id>    install Open-Shell, Nilesoft Shell, StartAllBack or ExplorerPatcher' -Color Gray
@@ -226,7 +228,7 @@ function Invoke-Main {
     if (-not $Bound.ContainsKey('NoBanner')) { Write-Banner }
 
     # Actions that change the machine; anything else can run unelevated.
-    $mutating = @('Apply', 'Revert', 'Install', 'Toolbox', 'Customize', 'Profile', 'UpgradeAll', 'WindowsUpdate', 'VCRuntimes')
+    $mutating = @('Apply', 'Revert', 'Install', 'Toolbox', 'Customize', 'Profile', 'UpgradeAll', 'WindowsUpdate', 'VCRuntimes', 'Game', 'RevertGame')
     $wantsChange = @($mutating | Where-Object { $Bound.ContainsKey($_) }).Count -gt 0
 
     if ((& $has 'Elevate') -or ($wantsChange -and -not $Ctx.IsAdmin -and -not $Ctx.DryRun)) {
@@ -316,6 +318,13 @@ function Invoke-Main {
     }
 
     if (& $has 'Toolbox')       { Invoke-ToolboxAction -Id $Bound['Toolbox']; $didSomething = $true }
+
+    if (& $has 'Game') {
+        $settings = if (& $has 'GameSettings') { $Bound['GameSettings'] } else { @('gpu', 'priority') }
+        Set-GameSetting -Path $Bound['Game'] -Settings $settings
+        $didSomething = $true
+    }
+    if (& $has 'RevertGame') { Set-GameSetting -Path $Bound['RevertGame'] -Settings @($GameSettings.Keys) -Revert; $didSomething = $true }
 
     # Not in $mutating either: both are per user, and elevating could switch to
     # another user's account. A machine-wide startup entry says it needs admin.

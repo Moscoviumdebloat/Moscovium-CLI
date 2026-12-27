@@ -5,7 +5,7 @@
 
         irm https://raw.githubusercontent.com/Moscoviumdebloat/Moscovium-CLI/main/moscovium.ps1 | iex
 
-    Build 9353e0d976  (a digest of src/ and data/ - same sources, same id).
+    Build d5c6b0d87f  (a digest of src/ and data/ - same sources, same id).
     Check with:  .\moscovium.ps1 -Version
 
     GENERATED FILE - do not edit.
@@ -31,6 +31,9 @@ param(
     [switch]  $Startup,
     [string[]]$DisableStartup,
     [string[]]$EnableStartup,
+    [string]  $Game,
+    [ValidateSet('gpu', 'priority', 'fullscreen')][string[]]$GameSettings,
+    [string]  $RevertGame,
     [string[]]$RemoveApp,
     [string[]]$RestoreApp,
     [string]  $InstallManager,
@@ -169,6 +172,7 @@ param(
             Tweaks     = @()
             TweakCategories = @()
             Presets    = @()
+            MinBuild   = $null
             Apps       = @()
             AppCategories   = @()
             Guides     = @()
@@ -3922,6 +3926,63 @@ param(
           "value": "disabled"
         }
       ]
+    },
+    {
+      "name": "Disable Developer Tool Telemetry",
+      "description": "Opts out of usage data from PowerShell 7, the .NET SDK and VS Code. VS Code will say the setting is managed by your organization. Takes effect after signing out.",
+      "category": "Privacy & Telemetry",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "HKEY_CURRENT_USER\\Environment",
+          "name": "POWERSHELL_TELEMETRY_OPTOUT",
+          "type": "String",
+          "value": "1"
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Environment",
+          "name": "DOTNET_CLI_TELEMETRY_OPTOUT",
+          "type": "String",
+          "value": "1"
+        },
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\VSCode",
+          "name": "TelemetryLevel",
+          "type": "String",
+          "value": "off"
+        }
+      ]
+    },
+    {
+      "name": "Disable Office Telemetry",
+      "description": "Sets the Office diagnostic data policy to send neither required nor optional data. Microsoft does not document the value itself, and some editions may ignore it.",
+      "category": "Privacy & Telemetry",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Policies\\Microsoft\\office\\common\\clienttelemetry",
+          "name": "SendTelemetry",
+          "type": "DWord",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "name": "GPU Message Signaled Interrupts",
+      "description": "Switches the graphics card from shared interrupts to MSI, only where its driver declares support. Recent drivers already do this. Requires reboot.",
+      "category": "Hardware & Gaming",
+      "kind": "Registry",
+      "risk": "Experimental",
+      "registry": [
+        {
+          "path": "Gpu",
+          "name": "MSISupported",
+          "type": "GpuInterrupt",
+          "value": 1
+        }
+      ]
     }
   ],
   "presets": [
@@ -4020,10 +4081,19 @@ param(
         "Disable AI in Paint, Notepad and Edge",
         "Disable Telemetry Services and Tasks",
         "Disable Cloud Clipboard",
-        "Edge Debloat"
+        "Edge Debloat",
+        "Disable Developer Tool Telemetry",
+        "Disable Office Telemetry"
       ]
     }
-  ]
+  ],
+  "minBuild": {
+    "Disable Recall": 26100,
+    "Disable Copilot and Click to Do": 22621,
+    "Disable AI in Paint, Notepad and Edge": 22621,
+    "Optimizations for Windowed Games": 22000,
+    "End Task with Right Click": 22631
+  }
 }
 '@
 
@@ -4057,6 +4127,7 @@ param(
         $extraData = Get-CatalogJson -Embedded $EmbeddedExtraTweaksJson -FileName 'tweaks-extra.json' | ConvertFrom-Json
 
         $Ctx.Presets = @($extraData.presets)
+        $Ctx.MinBuild = $extraData.minBuild
 
         $extras = @{}
         foreach ($tweak in $extraData.tweaks) { $extras[$tweak.name] = $tweak }
@@ -4804,6 +4875,24 @@ param(
             })
     }
 
+    # Small name -> value files in the state folder.
+    function Get-StateTable {
+        param([Parameter(Mandatory)][string]$File)
+
+        $table = @{}
+        $path = Join-Path $Ctx.StateDir $File
+        if (Test-Path -LiteralPath $path) {
+            (Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $table[$_.Name] = $_.Value }
+        }
+        return $table
+    }
+
+    function Save-StateTable {
+        param([Parameter(Mandatory)][string]$File, [Parameter(Mandatory)][hashtable]$Table)
+        Initialize-State
+        [IO.File]::WriteAllText((Join-Path $Ctx.StateDir $File), ($Table | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
+    }
+
     # Most recent snapshot taken for a given tweak, or $null if it was never applied
     # through this CLI.
     function Find-TweakBackup {
@@ -4866,6 +4955,10 @@ param(
     #   PowerPlan     path = ActivePowerPlan    value = plan GUID
     #   Hibernation   path = Hibernation        value = on | off
     #   DirectX       path = value name         value = one key of a packed string
+    #   GpuInterrupt  path = Gpu                value = 1 for MSI, 0 for line-based
+    #
+    # A snapshot's "scheme" pins what was changed when the path alone does not: the
+    # power plan, or the graphics card.
     # =============================================================================
 
     # Our own copy of the hidden Ultimate Performance plan. A fixed GUID, so
@@ -4876,7 +4969,7 @@ param(
 
     function Test-SystemValueType {
         param([AllowNull()][string]$Type)
-        return $Type -in @('Service', 'Task', 'PowerSetting', 'PowerPlan', 'Hibernation', 'DirectX')
+        return $Type -in @('Service', 'Task', 'PowerSetting', 'PowerPlan', 'Hibernation', 'DirectX', 'GpuInterrupt')
     }
 
     function Invoke-SystemTool {
@@ -4916,6 +5009,11 @@ param(
         if ($Settings.Count -eq 0) { Remove-RegistryValue -Path $DirectXKey -Name $ValueName; return }
         $packed = -join @($Settings.Keys | ForEach-Object { "$_=$($Settings[$_]);" })
         Set-RegistryValue -Path $DirectXKey -Name $ValueName -Type 'String' -Value $packed
+    }
+
+    function Get-GpuInterruptPath {
+        param([Parameter(Mandatory)][string]$DeviceId)
+        "HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Enum\$DeviceId\Device Parameters\Interrupt Management\MessageSignaledInterruptProperties"
     }
 
     # $null means this PC has no such service, task or setting.
@@ -4961,6 +5059,18 @@ param(
                 }
             }
             'PowerPlan' { $current = Get-ActivePowerScheme }
+            'GpuInterrupt' {
+                # shortcut: one card, the gaming one if there is a choice. Loop over
+                # them when someone has two.
+                $gpu = @(Get-GraphicsAdapter | Where-Object { $_.DeviceId -like 'PCI\*' } |
+                    Sort-Object { $_.Name -notmatch $GamingGpuPattern }) | Select-Object -First 1
+                if ($gpu) {
+                    # Only where the driver put the value there. Forcing MSI on a
+                    # card without it can leave the PC with no display.
+                    $msi = Get-RegistryValueSnapshot -Path (Get-GpuInterruptPath $gpu.DeviceId) -Name $Item.name
+                    if ($msi.existed) { $current = [int]$msi.value; $scheme = $gpu.DeviceId }
+                }
+            }
             'Hibernation' {
                 $state = Get-RegistryValueSnapshot -Path 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Power' -Name 'HibernateEnabled'
                 if ($state.existed) { $current = if ($state.value) { 'on' } else { 'off' } }
@@ -5009,6 +5119,13 @@ param(
                     Invoke-SystemTool 'powercfg.exe' @('/duplicatescheme', $UltimatePlanTemplate, $UltimatePlanCopy) | Out-Null
                 }
                 Invoke-SystemTool 'powercfg.exe' @('/setactive', $Item.value) | Out-Null
+            }
+            'GpuInterrupt' {
+                $gpu = Get-SnapshotScheme $Item
+                if (-not $gpu) { $gpu = (Get-TweakValueSnapshot -Item $Item).scheme }
+                $path = Get-GpuInterruptPath $gpu
+                if (-not (Get-RegistryValueSnapshot -Path $path -Name $Item.name).existed) { throw 'That graphics card is no longer in this PC.' }
+                Set-RegistryValue -Path $path -Name $Item.name -Type 'DWord' -Value $Item.value
             }
             'Hibernation' { Invoke-SystemTool 'powercfg.exe' @('/hibernate', $Item.value) | Out-Null }
             'DirectX' {
@@ -5283,6 +5400,11 @@ param(
                 if (Remove-EmptyRegistryKey -Path $path) { Write-Log "Removed created key $path" }
             }
 
+            # Which backup was undone, so the drift check does not call it missing.
+            $reverted = Get-StateTable -File 'reverted.json'
+            $reverted[$Tweak.name] = Split-Path -Leaf $backup.File
+            Save-StateTable -File 'reverted.json' -Table $reverted
+
             Write-Ok "$($Tweak.name) - reverted"
             $Ctx.Applied++
         }
@@ -5349,6 +5471,45 @@ param(
         }
 
         $Ctx.Applied = 0; $Ctx.Skipped = 0; $Ctx.Failed = 0
+    }
+
+    # Tweaks applied here, never reverted, whose values have changed since. A value
+    # that a newer tweak also sets is that tweak's business: switching from one power
+    # plan to another is not drift.
+    function Get-DriftedTweak {
+        $reverted = Get-StateTable -File 'reverted.json'
+        $seen = @{}
+        $claimed = @{}
+
+        foreach ($backup in @(Get-BackupRecords)) {
+            $file = Split-Path -Leaf $backup.File
+            foreach ($property in $backup.Record.entries.PSObject.Properties) {
+                if ($seen.ContainsKey($property.Name)) { continue }
+                $seen[$property.Name] = $true
+                if ($reverted[$property.Name] -eq $file) { continue }
+
+                $tweak = $Ctx.Tweaks | Where-Object { $_.name -eq $property.Name -and $_.kind -eq 'Registry' } | Select-Object -First 1
+                if (-not $tweak) { continue }
+
+                $changed = @($tweak.registry | Where-Object {
+                    -not $claimed.ContainsKey("$($_.path)|$($_.name)") -and
+                    -not (Test-RegistryValueApplied -Desired $_) -and
+                    (Get-TweakValueSnapshot -Item $_)
+                })
+                foreach ($value in $tweak.registry) { $claimed["$($value.path)|$($value.name)"] = $true }
+                if ($changed.Count -gt 0) { $tweak }
+            }
+        }
+    }
+
+    function Invoke-DriftCheck {
+        $drifted = @(Get-DriftedTweak)
+        if ($drifted.Count -eq 0) { Write-Ok 'Everything you applied is still in place.'; return }
+
+        Write-Step "$($drifted.Count) tweak(s) you applied have changed since. A Windows update or another program can do that:"
+        foreach ($tweak in $drifted) { Write-Info "- $($tweak.name)" }
+        Write-TweakRisk -Tweaks $drifted
+        if (Confirm-Action "Apply these $($drifted.Count) again?") { Invoke-Tweaks -Tweaks $drifted -Mode Apply }
     }
 
     function Show-TweakStatus {
@@ -6067,6 +6228,18 @@ Add-Type -AssemblyName System.Windows.Forms
                 Description = 'Records RAM, processes, services, CPU load and boot time, and compares with your first run.'
             }
             [pscustomobject]@{
+                Id = 'drift'; Name = 'Check: what changed back'; Admin = $false
+                Description = 'Finds tweaks you applied that a Windows update or another program has undone, and offers to apply them again.'
+            }
+            [pscustomobject]@{
+                Id = 'ping-test'; Name = 'Check: ping and packet loss'; Admin = $false
+                Description = 'Pings your router and the internet 20 times each, to show whether lag starts at home.'
+            }
+            [pscustomobject]@{
+                Id = 'drive-health'; Name = 'Check: drive health'; Admin = $true
+                Description = 'Health, wear, temperature and hours for each drive.'
+            }
+            [pscustomobject]@{
                 Id = 'dns-test'; Name = 'DNS: test speed'; Admin = $false
                 Description = 'Times Cloudflare, Quad9 and Google against the DNS you use now.'
             }
@@ -6744,6 +6917,9 @@ Add-Type -AssemblyName System.Windows.Forms
                 'scan'      { Show-SystemScan }
                 'benchmark' { Invoke-Benchmark }
                 'dns-test'  { Test-DnsSpeed }
+                'drift'     { Invoke-DriftCheck }
+                'ping-test' { Test-Ping }
+                'drive-health' { Show-DriveHealth }
                 { $_ -like 'preset-*' } { Invoke-Preset -Id ($_ -replace '^preset-') }
                 { $_ -like 'clean-*' }  { Invoke-Cleanup -Id ($_ -replace '^clean-') }
                 { $_ -like 'dns-*' -and $_ -ne 'dns-test' } { Set-DnsProvider -Id ($_ -replace '^dns-') }
@@ -7381,6 +7557,7 @@ Add-Type -AssemblyName System.Windows.Forms
                 DriverDate    = $date
                 Vendor        = $vendor
                 PciId         = $pci
+                DeviceId      = [string]$row.PNPDeviceID
                 # Kept so the difference is visible when it disagrees with the PCI id.
                 ReportedBy    = [string]$row.AdapterCompatibility
             })
@@ -10941,7 +11118,8 @@ Add-Type -AssemblyName System.Windows.Forms
 
     # =============================================================================
     # Optimization tools that are not tweaks: presets, the system scan, the
-    # before/after benchmark, startup apps, DNS, cleanup and app removal.
+    # before/after benchmark, ping, drive health, startup apps, per-game settings,
+    # DNS, cleanup and app removal.
     # =============================================================================
 
     # -----------------------------------------------------------------------------
@@ -10964,6 +11142,9 @@ Add-Type -AssemblyName System.Windows.Forms
         if (Confirm-Action "Apply these $($tweaks.Count) tweaks?" -DefaultYes) { Invoke-Tweaks -Tweaks $tweaks -Mode Apply }
     }
 
+    # Integrated Intel and AMD graphics are not worth a gaming preset.
+    $GamingGpuPattern = 'GeForce|RTX|Radeon RX|Arc\W+[AB]\d'
+
     function Get-SystemProfile {
         $media = 'unknown'
         try {
@@ -10977,8 +11158,8 @@ Add-Type -AssemblyName System.Windows.Forms
             RamGB   = [Math]::Round((Get-MemorySample).Total / 1GB)
             Media   = $media
             Gpus    = @(Get-GraphicsAdapter | ForEach-Object { $_.Name })
-            # Integrated Intel and AMD graphics are not worth a gaming preset.
-            Gaming  = @(Get-GraphicsAdapter | Where-Object { $_.Name -match 'GeForce|RTX|Radeon RX|Arc\W+[AB]\d' }).Count -gt 0
+            Gaming  = @(Get-GraphicsAdapter | Where-Object { $_.Name -match $GamingGpuPattern }).Count -gt 0
+            Build   = [Environment]::OSVersion.Version.Build
         }
     }
 
@@ -10991,15 +11172,24 @@ Add-Type -AssemblyName System.Windows.Forms
         return 'safe'
     }
 
+    # Some tweaks turn off things older Windows versions do not have.
+    function Test-TweakFitsBuild {
+        param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][int]$Build)
+        $needs = $Ctx.MinBuild.PSObject.Properties[$Name]
+        return (-not $needs -or $Build -ge $needs.Value)
+    }
+
     function Show-SystemScan {
         $system = Get-SystemProfile
         $kind = if ($system.Laptop) { 'laptop' } else { 'desktop' }
         Write-Info "$kind, $($system.RamGB) GB RAM, system drive: $($system.Media)"
         foreach ($gpu in $system.Gpus) { Write-Info $gpu }
+        Write-Info "Windows $(if ($system.Build -ge 22000) { '11' } else { '10' }), build $($system.Build)"
+        if ($system.Build -lt 22000) { Write-Warn 'Microsoft stopped supporting Windows 10 in October 2025. Windows 11 matters more than any tweak here.' }
 
         $id = Get-RecommendedPresetId -System $system
         $preset = $Ctx.Presets | Where-Object { $_.id -eq $id }
-        $missing = @($Ctx.Tweaks | Where-Object { $preset.tweaks -contains $_.name -and (Get-TweakStatus -Tweak $_) -in @('NotApplied', 'Partial') })
+        $missing = @($Ctx.Tweaks | Where-Object { $preset.tweaks -contains $_.name -and (Test-TweakFitsBuild -Name $_.name -Build $system.Build) -and (Get-TweakStatus -Tweak $_) -in @('NotApplied', 'Partial') })
 
         Write-Line ''
         if ($missing.Count -eq 0) { Write-Ok "Everything in the $($preset.name) preset is already applied." }
@@ -11010,7 +11200,7 @@ Add-Type -AssemblyName System.Windows.Forms
         }
 
         if ($system.Media -eq 'HDD') { Write-Info "Windows runs from a hard drive: 'Disable SysMain' may help, an SSD would help far more." }
-        $startup = @(Get-StartupApp | Where-Object { $_.Enabled }).Count
+        $startup = @(Get-StartupApp | Where-Object { $_.Enabled -and -not $_.Task }).Count
         if ($startup -gt 8) { Write-Info "$startup apps start with Windows. Trim them with -Startup." }
     }
 
@@ -11019,6 +11209,77 @@ Add-Type -AssemblyName System.Windows.Forms
     #
     # What a debloat can plausibly change, and nothing more. Not a frame rate.
     # -----------------------------------------------------------------------------
+
+    function Measure-Latency {
+        param([Parameter(Mandatory)][string]$Address, [int]$Count = 20)
+
+        $times = [System.Collections.Generic.List[double]]::new()
+        $ping = New-Object Net.NetworkInformation.Ping
+        try {
+            for ($i = 0; $i -lt $Count; $i++) {
+                try {
+                    $reply = $ping.Send($Address, 1000)
+                    if ($reply.Status -eq 'Success') { $times.Add($reply.RoundtripTime) }
+                    # Do not spend a second each on an address that never answers.
+                    elseif ($i -eq 2 -and $times.Count -eq 0) { break }
+                }
+                catch { Write-Log "Ping ${Address}: $($_.Exception.Message)" 'WARN'; break }
+                Start-Sleep -Milliseconds 100
+            }
+        }
+        finally { $ping.Dispose() }
+
+        if ($times.Count -eq 0) { return $null }
+
+        # Jitter is how much each reply differs from the one before it.
+        $steps = @(for ($i = 1; $i -lt $times.Count; $i++) { [Math]::Abs($times[$i] - $times[$i - 1]) })
+        [pscustomobject]@{
+            Average = [Math]::Round(($times | Measure-Object -Average).Average, 1)
+            Jitter  = $(if ($steps.Count) { [Math]::Round(($steps | Measure-Object -Average).Average, 1) } else { 0 })
+            Loss    = [Math]::Round(100 * ($Count - $times.Count) / $Count)
+        }
+    }
+
+    function Test-Ping {
+        $router = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue |
+            Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1 -ExpandProperty NextHop
+
+        $results = @{}
+        foreach ($target in @(@('router', $router), @('internet', '1.1.1.1'))) {
+            if (-not $target[1] -or $target[1] -eq '0.0.0.0') { continue }
+            $result = Measure-Latency -Address $target[1]
+            $results[$target[0]] = $result
+            $text = if ($result) { "$($result.Average) ms, jitter $($result.Jitter) ms, $($result.Loss)% lost" } else { 'no answer' }
+            Write-Info ('{0,-10} {1,-16} {2}' -f $target[0], $target[1], $text)
+        }
+
+        # Routers answer pings when they get round to it, so a slow one only counts
+        # when what lies behind it suffers too.
+        $local, $far = $results['router'], $results['internet']
+        if ($local -and $far -and (($local.Loss -gt 0 -and $far.Loss -gt 0) -or ($local.Average -gt 10 -and $far.Average -ge $local.Average))) {
+            Write-Info 'The trouble starts between this PC and the router. Try a cable, or move closer.'
+        }
+        Write-Info 'A game server is further away than this. Compare runs with each other, not with your in-game ping.'
+    }
+
+    function Show-DriveHealth {
+        foreach ($disk in @(Get-PhysicalDisk -ErrorAction Stop | Sort-Object DeviceId)) {
+            $line = "$($disk.FriendlyName)  $($disk.MediaType), $(Format-Bytes $disk.Size): $($disk.HealthStatus)"
+            if ($disk.HealthStatus -eq 'Healthy') { Write-Ok $line }
+            else { Write-Err "$line - back up this drive now." }
+
+            # Many drives report only some of these.
+            $counter = $disk | Get-StorageReliabilityCounter -ErrorAction SilentlyContinue
+            if (-not $counter) { continue }
+            $parts = @(
+                if ($null -ne $counter.Wear -and $disk.MediaType -eq 'SSD') { "$($counter.Wear)% worn" }
+                if ($counter.Temperature) { "$($counter.Temperature) C" }
+                if ($counter.PowerOnHours) { "$($counter.PowerOnHours) hours on" }
+                if ($counter.ReadErrorsUncorrected) { "$($counter.ReadErrorsUncorrected) unreadable" }
+            )
+            if ($parts.Count) { Write-Info ($parts -join ', ') }
+        }
+    }
 
     function Get-BenchmarkSample {
         $first = Get-CpuRawSample
@@ -11034,6 +11295,8 @@ Add-Type -AssemblyName System.Windows.Forms
         }
         catch { Write-Log "No boot time: $($_.Exception.Message)" }
 
+        $ping = Measure-Latency -Address '1.1.1.1'
+
         [pscustomobject]@{
             taken     = (Get-Date).ToString('yyyy-MM-dd HH:mm')
             ramMB     = [Math]::Round((Get-MemorySample).Used / 1MB)
@@ -11041,6 +11304,8 @@ Add-Type -AssemblyName System.Windows.Forms
             services  = @(Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Running' }).Count
             cpu       = [Math]::Round($cpu.Total, 1)
             bootSec   = $boot
+            pingMs    = $(if ($ping) { $ping.Average })
+            jitterMs  = $(if ($ping) { $ping.Jitter })
         }
     }
 
@@ -11060,13 +11325,16 @@ Add-Type -AssemblyName System.Windows.Forms
 
         foreach ($row in @(
             @('RAM in use (MB)', 'ramMB'), @('Processes', 'processes'), @('Running services', 'services'),
-            @('CPU load (%)', 'cpu'), @('Last boot (s)', 'bootSec')
+            @('CPU load (%)', 'cpu'), @('Last boot (s)', 'bootSec'),
+            @('Ping (ms)', 'pingMs'), @('Jitter (ms)', 'jitterMs')
         )) {
             $value = $now.($row[1])
-            if ($null -eq $value) { Write-Info "$($row[0].PadRight(20)) needs administrator"; continue }
+            if ($null -eq $value) { Write-Info "$($row[0].PadRight(20)) $(if ($row[1] -eq 'bootSec') { 'needs administrator' } else { 'no answer' })"; continue }
 
             $change = ''
-            if ($base -and $null -ne $base.($row[1])) { $change = '{0:+0.#;-0.#;no change}' -f ($value - $base.($row[1])) }
+            # A first run from an older version has no ping.
+            $before = if ($base -and $base.PSObject.Properties[$row[1]]) { $base.($row[1]) }
+            if ($null -ne $before) { $change = '{0:+0.#;-0.#;no change}' -f ($value - $before) }
             Write-Info ('{0} {1,-10} {2}' -f $row[0].PadRight(20), $value, $change)
         }
 
@@ -11093,6 +11361,24 @@ Add-Type -AssemblyName System.Windows.Forms
         [pscustomobject]@{ Hive = 'HKEY_CURRENT_USER';  Run = ''; Approved = 'StartupFolder'; Folder = 'Startup' }
         [pscustomobject]@{ Hive = 'HKEY_LOCAL_MACHINE'; Run = ''; Approved = 'StartupFolder'; Folder = 'CommonStartup' }
     )
+
+    # Programs' own scheduled tasks: updaters, mostly. Windows' are left out, since
+    # turning off the wrong one breaks things quietly.
+    function Get-ProgramTask {
+        param($Folder)
+
+        if (-not $Folder) {
+            $service = New-Object -ComObject 'Schedule.Service'
+            $service.Connect()
+            $Folder = $service.GetFolder('\')
+        }
+
+        # 1 includes hidden tasks.
+        foreach ($task in $Folder.GetTasks(1)) { [pscustomobject]@{ Name = $task.Name; Path = $task.Path; Enabled = $task.Enabled } }
+        foreach ($child in $Folder.GetFolders(0)) {
+            if ($child.Path -notin @('\Microsoft', '\SoftLanding')) { Get-ProgramTask -Folder $child }
+        }
+    }
 
     function Get-StartupApp {
         foreach ($source in $StartupSources) {
@@ -11122,11 +11408,15 @@ Add-Type -AssemblyName System.Windows.Forms
                 $state = Get-RegistryValueSnapshot -Path $path -Name $entry.Name
                 [pscustomobject]@{
                     Name = $entry.Name; Command = $entry.Command; Approved = $path
-                    NeedsAdmin = ($source.Hive -eq 'HKEY_LOCAL_MACHINE')
+                    NeedsAdmin = ($source.Hive -eq 'HKEY_LOCAL_MACHINE'); Task = $false
                     # Absent means enabled; otherwise an odd first byte is off.
                     Enabled = -not ($state.existed -and ([byte[]]$state.value)[0] % 2)
                 }
             }
+        }
+
+        foreach ($task in @(Get-ProgramTask)) {
+            [pscustomobject]@{ Name = $task.Name; Command = $task.Path; Approved = ''; NeedsAdmin = $true; Task = $true; Enabled = $task.Enabled }
         }
     }
 
@@ -11136,7 +11426,16 @@ Add-Type -AssemblyName System.Windows.Forms
         $verb = if ($Enabled) { 'on' } else { 'off' }
         if ($App.Enabled -eq $Enabled) { Write-Info "$($App.Name) is already $verb."; return }
         if ($Ctx.DryRun) { Write-Info "would turn $($App.Name) $verb at startup"; return }
-        if ($App.NeedsAdmin -and -not $Ctx.IsAdmin) { Write-Err "$($App.Name) starts for every user, so changing it needs administrator."; return }
+        if ($App.NeedsAdmin -and -not $Ctx.IsAdmin) { Write-Err "$($App.Name) is not just yours, so changing it needs administrator."; return }
+
+        if ($App.Task) {
+            try {
+                Set-TweakValue -Item ([pscustomobject]@{ type = 'Task'; path = $App.Command; name = 'State'; value = $(if ($Enabled) { 'Enabled' } else { 'Disabled' }) })
+                Write-Ok "Scheduled task $($App.Name) is $verb."
+            }
+            catch { Write-Err "$($App.Name) - $($_.Exception.Message)" }
+            return
+        }
 
         $bytes = New-Object byte[] 12
         $bytes[0] = if ($Enabled) { 2 } else { 3 }
@@ -11163,14 +11462,76 @@ Add-Type -AssemblyName System.Windows.Forms
 
     function Show-StartupApp {
         Write-SectionHeading 'Startup apps'
-        foreach ($app in @(Get-StartupApp | Sort-Object Name)) {
+        foreach ($app in @(Get-StartupApp | Sort-Object Task, Name)) {
             $glyph, $color = if ($app.Enabled) { (Get-Glyph 'Checked'), (Get-Color 'Ok') } else { (Get-Glyph 'Unchecked'), (Get-Color 'Muted') }
             Write-Line "  $glyph " -Color $color -NoNewline
             Write-Line $app.Name
-            Write-Info $app.Command
+            Write-Info "$(if ($app.Task) { 'scheduled task: ' })$($app.Command)"
         }
         Write-Line ''
         Write-Info 'Change with:  -DisableStartup <names>   -EnableStartup <names>'
+    }
+
+    # -----------------------------------------------------------------------------
+    # Per-game settings
+    #
+    # Ordinary tweaks built around one .exe, so snapshots and undo come for free.
+    # -----------------------------------------------------------------------------
+
+    $GameSettings = [ordered]@{
+        gpu        = 'Use the high-performance GPU'
+        priority   = 'High CPU priority'
+        fullscreen = 'Turn off fullscreen optimizations'
+    }
+
+    function Resolve-GamePath {
+        param([Parameter(Mandatory)][string]$Path)
+
+        $file = Get-Item -LiteralPath $Path.Trim('"') -ErrorAction SilentlyContinue
+        if (-not $file -or $file.PSIsContainer -or $file.Extension -ne '.exe') { throw "'$Path' is not an .exe file." }
+        return $file.FullName
+    }
+
+    function New-GameTweak {
+        param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Setting)
+
+        $item = switch ($Setting) {
+            'gpu' { @{ path = $Path; name = 'GpuPreference'; type = 'DirectX'; value = '2' } }
+            'priority' {
+                # Windows keys this by file name, so it covers every copy of the game.
+                @{
+                    path = "HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$(Split-Path -Leaf $Path)\PerfOptions"
+                    name = 'CpuPriorityClass'; type = 'DWord'; value = 3
+                }
+            }
+            'fullscreen' {
+                # One string shared with the other compatibility options: add to it.
+                $layers = 'HKEY_CURRENT_USER\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers'
+                $flags = [string](Get-RegistryValueSnapshot -Path $layers -Name $Path).value
+                if (($flags -split '\s+') -notcontains 'DISABLEDXMAXIMIZEDWINDOWEDMODE') {
+                    $flags = "$(if ($flags) { $flags } else { '~' }) DISABLEDXMAXIMIZEDWINDOWEDMODE"
+                }
+                @{ path = $layers; name = $Path; type = 'String'; value = $flags }
+            }
+            default { throw "No game setting '$Setting'. Known: $($GameSettings.Keys -join ', ')." }
+        }
+
+        [pscustomobject]@{
+            name = "Game ${Setting}: $Path"; description = $GameSettings[$Setting]; category = 'Gaming & Performance'
+            kind = 'Registry'; risk = 'Safe'; registry = @([pscustomobject]$item)
+        }
+    }
+
+    function Set-GameSetting {
+        param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string[]]$Settings, [switch]$Revert)
+
+        $full = Resolve-GamePath -Path $Path
+        $tweaks = @(foreach ($setting in $Settings) { New-GameTweak -Path $full -Setting $setting })
+        # Reverting a game means whatever was set on it, not all three.
+        if ($Revert) { $tweaks = @($tweaks | Where-Object { Find-TweakBackup -TweakName $_.name }) }
+        if ($tweaks.Count -eq 0) { Write-Warn "Moscovium has not changed anything for $(Split-Path -Leaf $full)."; return }
+
+        Invoke-Tweaks -Tweaks $tweaks -Mode $(if ($Revert) { 'Revert' } else { 'Apply' })
     }
 
     # -----------------------------------------------------------------------------
@@ -11442,20 +11803,7 @@ Add-Type -AssemblyName System.Windows.Forms
     }
 
     # Name -> package family, for every app removed here.
-    function Get-RemovedApp {
-        $removed = @{}
-        $path = Join-Path $Ctx.StateDir 'removed-apps.json'
-        if (Test-Path -LiteralPath $path) {
-            (Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $removed[$_.Name] = $_.Value }
-        }
-        return $removed
-    }
-
-    function Save-RemovedApp {
-        param([Parameter(Mandatory)][hashtable]$Removed)
-        Initialize-State
-        [IO.File]::WriteAllText((Join-Path $Ctx.StateDir 'removed-apps.json'), ($Removed | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
-    }
+    function Get-RemovedApp { Get-StateTable -File 'removed-apps.json' }
 
     function Remove-WindowsApp {
         param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Apps)
@@ -11471,7 +11819,7 @@ Add-Type -AssemblyName System.Windows.Forms
         foreach ($app in $Apps) {
             try {
                 $removed[$app.Name] = $app.Family
-                Save-RemovedApp -Removed $removed
+                Save-StateTable -File 'removed-apps.json' -Table $removed
                 Remove-AppxPackage -Package $app.FullName -ErrorAction Stop
                 Write-Ok "$($app.Name) removed."
             }
@@ -12032,18 +12380,39 @@ Add-Type -AssemblyName System.Windows.Forms
     }
 
     function Show-StartupMenu {
-        $apps = @(Get-StartupApp | Sort-Object Name)
+        $apps = @(Get-StartupApp | Sort-Object Task, Name)
         if ($apps.Count -eq 0) { Write-Banner; Write-Info 'Nothing starts with Windows.'; Wait-ForKey; return }
 
         $result = Show-Selector -Items $apps -Title 'Startup apps' `
             -Subtitle 'Pick the ones to switch: on goes off, off goes on' `
             -Label { param($a) $a.Name } `
-            -Sublabel { param($a) $(if ($a.Enabled) { 'on' } else { 'off' }) + $(if ($a.NeedsAdmin) { ', all users' } else { '' }) }
+            -Sublabel { param($a) $(if ($a.Enabled) { 'on' } else { 'off' }) + $(if ($a.Task) { ', scheduled task' } elseif ($a.NeedsAdmin) { ', all users' }) }
 
         if (-not $result.Confirmed -or $result.Selected.Count -eq 0) { return }
 
         Write-Banner
         foreach ($app in $result.Selected) { Set-StartupApp -App $app -Enabled (-not $app.Enabled) }
+        Wait-ForKey
+    }
+
+    function Show-GameMenu {
+        Write-Banner
+        Write-Line '  Path to the game .exe: ' -Color Yellow -NoNewline
+        $path = Read-Host
+        if (-not $path) { return }
+        try { $path = Resolve-GamePath -Path $path }
+        catch { Write-Err $_.Exception.Message; Wait-ForKey; return }
+
+        $items = @(foreach ($id in $GameSettings.Keys) {
+            [pscustomobject]@{ Id = $id; Name = $GameSettings[$id]; On = (Get-TweakStatus -Tweak (New-GameTweak -Path $path -Setting $id)) -eq 'Applied' }
+        })
+        $result = Show-Selector -Items $items -Title (Split-Path -Leaf $path) `
+            -Subtitle 'Pick the ones to switch: on goes off, off goes on' `
+            -Label { param($i) $i.Name } -Sublabel { param($i) if ($i.On) { 'on' } else { 'off' } }
+        if (-not $result.Confirmed -or $result.Selected.Count -eq 0) { return }
+
+        Write-Banner
+        foreach ($item in $result.Selected) { Set-GameSetting -Path $path -Settings $item.Id -Revert:$item.On }
         Wait-ForKey
     }
 
@@ -12502,7 +12871,8 @@ Add-Type -AssemblyName System.Windows.Forms
             [pscustomobject]@{ Name = 'Tweaks';   Hint = "$($Ctx.Tweaks.Count) registry tweaks, apply or revert"; Action = 'tweaks' }
             [pscustomobject]@{ Name = 'Apps';     Hint = "$($Ctx.Apps.Count) curated packages";                    Action = 'apps' }
             [pscustomobject]@{ Name = 'Toolbox';  Hint = 'Scan, presets, benchmark, DNS, cleanup, debloat scripts'; Action = 'toolbox' }
-            [pscustomobject]@{ Name = 'Startup';  Hint = 'Choose which apps start with Windows';                  Action = 'startup' }
+            [pscustomobject]@{ Name = 'Startup';  Hint = 'Startup apps and programs'' scheduled tasks';           Action = 'startup' }
+            [pscustomobject]@{ Name = 'Game settings'; Hint = 'GPU, CPU priority and fullscreen for one game';      Action = 'game' }
             [pscustomobject]@{ Name = 'Remove apps'; Hint = 'Take out the Windows apps you do not use';             Action = 'removeapps' }
             [pscustomobject]@{ Name = 'Profiles'; Hint = 'Save or run a setup checklist';                          Action = 'profiles' }
             [pscustomobject]@{ Name = 'Search apps'; Hint = 'Find anything in winget, Chocolatey or Scoop';         Action = 'findapp' }
@@ -12537,6 +12907,7 @@ Add-Type -AssemblyName System.Windows.Forms
                 'apps'     { Show-AppMenu }
                 'toolbox'  { Show-ToolboxMenu }
                 'startup'  { Show-StartupMenu }
+                'game'     { Show-GameMenu }
                 'removeapps' { Show-RemoveAppMenu }
                 'profiles' { Show-ProfileMenu }
                 'findapp'  { Show-AppSearchMenu }
@@ -14002,6 +14373,7 @@ Add-Type -AssemblyName System.Windows.Forms
           <ListBoxItem Content="Personalise"/>
           <ListBoxItem Content="Mouse"/>
           <ListBoxItem Content="Drivers"/>
+          <ListBoxItem Content="Game settings"/>
           <ListBoxItem Content="Counter-Strike 2"/>
           <ListBoxItem Content="CS:GO"/>
           <ListBoxItem Content="Customization"/>
@@ -14764,12 +15136,39 @@ Add-Type -AssemblyName System.Windows.Forms
 
             <TextBlock Grid.Row="1" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,10"
                        Foreground="{StaticResource Muted}"
-                       Text="What starts with Windows, on and off the way Task Manager does it. Nothing is deleted, and either tool can undo the other."/>
+                       Text="What starts with Windows, and the scheduled tasks programs add, such as updaters. Nothing is deleted, so you can turn anything back on."/>
 
             <Border Grid.Row="2" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}"
                     BorderThickness="1" CornerRadius="8">
               <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="7">
                 <StackPanel x:Name="StartupRows"/>
+              </ScrollViewer>
+            </Border>
+          </Grid>
+
+          <Grid x:Name="GamePanel" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <DockPanel Grid.Row="0" Margin="0,0,0,10" LastChildFill="False">
+              <Border Width="3" Height="18" CornerRadius="2" Background="{StaticResource Accent}" Margin="0,0,10,0"/>
+              <TextBlock Text="Game settings" Style="{StaticResource PageTitle}"/>
+              <Button x:Name="BtnGameBrowse" Content="Choose .exe" DockPanel.Dock="Right"/>
+              <TextBox x:Name="GamePath" Width="380" DockPanel.Dock="Right" Margin="0,0,8,0" VerticalAlignment="Center"
+                       AutomationProperties.Name="Path to the game .exe"/>
+            </DockPanel>
+
+            <TextBlock Grid.Row="1" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,10"
+                       Foreground="{StaticResource Muted}"
+                       Text="Choose a game's .exe, then switch what you want for that game only. CPU priority goes by file name, so it covers every copy. Some anti-cheats ignore it."/>
+
+            <Border Grid.Row="2" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}"
+                    BorderThickness="1" CornerRadius="8">
+              <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="7">
+                <StackPanel x:Name="GameRows"/>
               </ScrollViewer>
             </Border>
           </Grid>
@@ -15734,11 +16133,13 @@ Add-Type -AssemblyName System.Windows.Forms
         $ui.StartupRows.Children.Clear()
 
         $apps = @(Get-StartupApp | Sort-Object -Property Name)
-        foreach ($enabled in @($true, $false)) {
-            $group = @($apps | Where-Object { $_.Enabled -eq $enabled })
+        foreach ($kind in @(@($false, $true), @($false, $false), @($true, $true), @($true, $false))) {
+            $task, $enabled = $kind
+            $group = @($apps | Where-Object { $_.Task -eq $task -and $_.Enabled -eq $enabled })
             if ($group.Count -eq 0) { continue }
 
             $title, $verb = if ($enabled) { 'On', 'Turn off' } else { 'Off', 'Turn on' }
+            if ($task) { $title = "Scheduled tasks, $($title.ToLowerInvariant())" }
             $ui.StartupRows.Children.Add((New-GuiGroupHeader -Title $title -Count $group.Count -First:($ui.StartupRows.Children.Count -eq 0))) | Out-Null
 
             foreach ($app in $group) {
@@ -15763,6 +16164,40 @@ Add-Type -AssemblyName System.Windows.Forms
                 $row.Element.Child.Children.Add($toggle) | Out-Null
                 $ui.StartupRows.Children.Add($row.Element) | Out-Null
             }
+        }
+    }
+
+    function Update-GuiGameRow {
+        if (-not $Ctx.Gui) { return }
+        $ui = $Ctx.Gui.Ui
+        $ui.GameRows.Children.Clear()
+
+        # Typing a path passes through many that are not a game yet.
+        if (-not $ui.GamePath.Text) { return }
+        try { $path = Resolve-GamePath -Path $ui.GamePath.Text } catch { return }
+
+        foreach ($id in $GameSettings.Keys) {
+            $on = (Get-TweakStatus -Tweak (New-GameTweak -Path $path -Setting $id)) -eq 'Applied'
+            $row = New-GuiRow -Item $id -Primary $GameSettings[$id] -Secondary $(if ($on) { 'On' } else { 'Off' }) -NoCheckBox
+
+            $toggle = New-Object Windows.Controls.Button
+            $toggle.Content = if ($on) { 'Turn off' } else { 'Turn on' }
+            $toggle.Padding = New-Object Windows.Thickness 12, 4, 12, 4
+            $toggle.Margin = New-Object Windows.Thickness 8, 0, 0, 0
+            $toggle.VerticalAlignment = 'Center'
+            $toggle.Tag = [pscustomobject]@{ Path = $path; Id = $id; On = $on }
+            [Windows.Controls.Grid]::SetColumn($toggle, 2)
+            [Windows.Automation.AutomationProperties]::SetName($toggle, "$($toggle.Content): $($GameSettings[$id])")
+
+            $toggle.Add_Click({
+                param($sender, $e)
+                $game = $sender.Tag
+                Invoke-GuiWork -Label 'game settings' -Work { Set-GameSetting -Path $game.Path -Settings $game.Id -Revert:$game.On }
+                Update-GuiGameRow
+            })
+
+            $row.Element.Child.Children.Add($toggle) | Out-Null
+            $ui.GameRows.Children.Add($row.Element) | Out-Null
         }
     }
 
@@ -16320,6 +16755,7 @@ Add-Type -AssemblyName System.Windows.Forms
             'AppSearchSummary', 'ChkWinget', 'ChkChoco', 'ChkScoop',
             'CustomizationPanel', 'CustomizationRows',
             'StartupPanel', 'StartupRows', 'WindowsAppsPanel', 'WindowsAppRows', 'BtnRemoveApps',
+            'GamePanel', 'GamePath', 'BtnGameBrowse', 'GameRows',
             'OneClickSteps', 'OneClickBlurb', 'BtnOneClick', 'BtnOneClickToolbox',
             'TaskSummary', 'CpuValue', 'CpuBar', 'CpuDetail', 'MemValue', 'MemBar', 'MemDetail',
             'DiskValue', 'DiskBar', 'DiskDetail', 'NetValue', 'NetDetail',
@@ -16444,8 +16880,8 @@ Add-Type -AssemblyName System.Windows.Forms
 
         # Order has to match the ListBoxItems in the XAML and the $panels array in
         # the SelectionChanged handler. -1 means "no count worth showing".
-        $navNames  = @('One click', 'Tasks', 'Tweaks', 'Apps', 'Search apps', 'Package managers', 'Store', 'Toolbox', 'Startup apps', 'Windows apps', 'Guides', 'Personalise', 'Mouse', 'Drivers', 'Counter-Strike 2', 'CS:GO', 'Customization', 'Profiles', 'Settings')
-        $navCounts = @(-1, -1, $Ctx.Tweaks.Count, $Ctx.Apps.Count, -1, @(Get-PackageManagers).Count, -1, @(Get-ToolboxListActions).Count, -1, -1, $Ctx.Guides.Count, -1, -1, -1, -1, -1, @(Get-CustomizationTools).Count, -1, -1)
+        $navNames  = @('One click', 'Tasks', 'Tweaks', 'Apps', 'Search apps', 'Package managers', 'Store', 'Toolbox', 'Startup apps', 'Windows apps', 'Guides', 'Personalise', 'Mouse', 'Drivers', 'Game settings', 'Counter-Strike 2', 'CS:GO', 'Customization', 'Profiles', 'Settings')
+        $navCounts = @(-1, -1, $Ctx.Tweaks.Count, $Ctx.Apps.Count, -1, @(Get-PackageManagers).Count, -1, @(Get-ToolboxListActions).Count, -1, -1, $Ctx.Guides.Count, -1, -1, -1, -1, -1, -1, @(Get-CustomizationTools).Count, -1, -1)
 
         # The item Content becomes a DockPanel below, so the labels are no longer
         # readable off the ListBox. Keep them where a handler can still find them.
@@ -16502,7 +16938,7 @@ Add-Type -AssemblyName System.Windows.Forms
                         $Ctx.Gui.Ui.ToolboxPanel, $Ctx.Gui.Ui.StartupPanel, $Ctx.Gui.Ui.WindowsAppsPanel,
                         $Ctx.Gui.Ui.GuidesPanel, $Ctx.Gui.Ui.PersonalizePanel,
                         $Ctx.Gui.Ui.MousePanel, $Ctx.Gui.Ui.DriversPanel,
-                        $Ctx.Gui.Ui.Cs2Panel, $Ctx.Gui.Ui.CsgoPanel,
+                        $Ctx.Gui.Ui.GamePanel, $Ctx.Gui.Ui.Cs2Panel, $Ctx.Gui.Ui.CsgoPanel,
                         $Ctx.Gui.Ui.CustomizationPanel, $Ctx.Gui.Ui.ProfilesPanel, $Ctx.Gui.Ui.SettingsPanel)
             for ($i = 0; $i -lt $panels.Count; $i++) {
                 $panels[$i].Visibility = if ($i -eq $sender.SelectedIndex) { 'Visible' } else { 'Collapsed' }
@@ -16536,6 +16972,14 @@ Add-Type -AssemblyName System.Windows.Forms
         $ui.BtnTweakAll.Add_Click({ foreach ($r in $Ctx.Gui.Rows.Tweaks) { $r.CheckBox.IsChecked = $true } })
         $ui.BtnTweakNone.Add_Click({ foreach ($r in $Ctx.Gui.Rows.Tweaks) { $r.CheckBox.IsChecked = $false } })
         $ui.BtnAppNone.Add_Click({ foreach ($r in $Ctx.Gui.Rows.Apps) { $r.CheckBox.IsChecked = $false } })
+
+        # ---- game settings -----------------------------------------------------
+        $ui.GamePath.Add_TextChanged({ Update-GuiGameRow })
+        $ui.BtnGameBrowse.Add_Click({
+            $dialog = New-Object Windows.Forms.OpenFileDialog
+            $dialog.Filter = 'Game (*.exe)|*.exe'
+            if ($dialog.ShowDialog() -eq [Windows.Forms.DialogResult]::OK) { $Ctx.Gui.Ui.GamePath.Text = $dialog.FileName }
+        })
 
         # ---- Windows apps ------------------------------------------------------
         $ui.BtnRemoveApps.Add_Click({
@@ -17044,8 +17488,10 @@ Add-Type -AssemblyName System.Windows.Forms
         Write-Line '    -Gui               open the graphical interface' -Color Gray
         Write-Line '    -Tasks             live task manager: CPU, memory, disk, network, processes' -Color Gray
         Write-Line '    -Toolbox <id>      run a toolbox action (see -List toolbox)' -Color Gray
-        Write-Line '    -Startup           list the apps that start with Windows' -Color Gray
+        Write-Line '    -Startup           list startup apps and programs'' scheduled tasks' -Color Gray
         Write-Line '    -DisableStartup <names>, -EnableStartup <names>  turn them off or on' -Color Gray
+        Write-Line '    -Game <exe> [-GameSettings gpu,priority,fullscreen]  settings for one game' -Color Gray
+        Write-Line '    -RevertGame <exe>  undo them' -Color Gray
         Write-Line '    -RemoveApp <names>, -RestoreApp <names>  Windows apps (see -List removable)' -Color Gray
         Write-Line '    -InstallManager <id>  install a package manager: choco or scoop' -Color Gray
         Write-Line '    -Customize <id>    install Open-Shell, Nilesoft Shell, StartAllBack or ExplorerPatcher' -Color Gray
@@ -17239,7 +17685,7 @@ Add-Type -AssemblyName System.Windows.Forms
         if (-not $Bound.ContainsKey('NoBanner')) { Write-Banner }
 
         # Actions that change the machine; anything else can run unelevated.
-        $mutating = @('Apply', 'Revert', 'Install', 'Toolbox', 'Customize', 'Profile', 'UpgradeAll', 'WindowsUpdate', 'VCRuntimes')
+        $mutating = @('Apply', 'Revert', 'Install', 'Toolbox', 'Customize', 'Profile', 'UpgradeAll', 'WindowsUpdate', 'VCRuntimes', 'Game', 'RevertGame')
         $wantsChange = @($mutating | Where-Object { $Bound.ContainsKey($_) }).Count -gt 0
 
         if ((& $has 'Elevate') -or ($wantsChange -and -not $Ctx.IsAdmin -and -not $Ctx.DryRun)) {
@@ -17329,6 +17775,13 @@ Add-Type -AssemblyName System.Windows.Forms
         }
 
         if (& $has 'Toolbox')       { Invoke-ToolboxAction -Id $Bound['Toolbox']; $didSomething = $true }
+
+        if (& $has 'Game') {
+            $settings = if (& $has 'GameSettings') { $Bound['GameSettings'] } else { @('gpu', 'priority') }
+            Set-GameSetting -Path $Bound['Game'] -Settings $settings
+            $didSomething = $true
+        }
+        if (& $has 'RevertGame') { Set-GameSetting -Path $Bound['RevertGame'] -Settings @($GameSettings.Keys) -Revert; $didSomething = $true }
 
         # Not in $mutating either: both are per user, and elevating could switch to
         # another user's account. A machine-wide startup entry says it needs admin.
@@ -17474,4 +17927,4 @@ Add-Type -AssemblyName System.Windows.Forms
         Restore-ConsoleEncoding -Previous $previousEncoding
     }
 
-} $PSBoundParameters '2.1.0' $SourceUrl '9353e0d976'
+} $PSBoundParameters '2.1.0' $SourceUrl 'd5c6b0d87f'

@@ -497,6 +497,7 @@
           <ListBoxItem Content="Personalise"/>
           <ListBoxItem Content="Mouse"/>
           <ListBoxItem Content="Drivers"/>
+          <ListBoxItem Content="Game settings"/>
           <ListBoxItem Content="Counter-Strike 2"/>
           <ListBoxItem Content="CS:GO"/>
           <ListBoxItem Content="Customization"/>
@@ -1259,12 +1260,39 @@
 
             <TextBlock Grid.Row="1" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,10"
                        Foreground="{StaticResource Muted}"
-                       Text="What starts with Windows, on and off the way Task Manager does it. Nothing is deleted, and either tool can undo the other."/>
+                       Text="What starts with Windows, and the scheduled tasks programs add, such as updaters. Nothing is deleted, so you can turn anything back on."/>
 
             <Border Grid.Row="2" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}"
                     BorderThickness="1" CornerRadius="8">
               <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="7">
                 <StackPanel x:Name="StartupRows"/>
+              </ScrollViewer>
+            </Border>
+          </Grid>
+
+          <Grid x:Name="GamePanel" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <DockPanel Grid.Row="0" Margin="0,0,0,10" LastChildFill="False">
+              <Border Width="3" Height="18" CornerRadius="2" Background="{StaticResource Accent}" Margin="0,0,10,0"/>
+              <TextBlock Text="Game settings" Style="{StaticResource PageTitle}"/>
+              <Button x:Name="BtnGameBrowse" Content="Choose .exe" DockPanel.Dock="Right"/>
+              <TextBox x:Name="GamePath" Width="380" DockPanel.Dock="Right" Margin="0,0,8,0" VerticalAlignment="Center"
+                       AutomationProperties.Name="Path to the game .exe"/>
+            </DockPanel>
+
+            <TextBlock Grid.Row="1" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,10"
+                       Foreground="{StaticResource Muted}"
+                       Text="Choose a game's .exe, then switch what you want for that game only. CPU priority goes by file name, so it covers every copy. Some anti-cheats ignore it."/>
+
+            <Border Grid.Row="2" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}"
+                    BorderThickness="1" CornerRadius="8">
+              <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="7">
+                <StackPanel x:Name="GameRows"/>
               </ScrollViewer>
             </Border>
           </Grid>

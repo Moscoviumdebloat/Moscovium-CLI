@@ -46,6 +46,7 @@ function Initialize-Catalog {
     $extraData = Get-CatalogJson -Embedded $EmbeddedExtraTweaksJson -FileName 'tweaks-extra.json' | ConvertFrom-Json
 
     $Ctx.Presets = @($extraData.presets)
+    $Ctx.MinBuild = $extraData.minBuild
 
     $extras = @{}
     foreach ($tweak in $extraData.tweaks) { $extras[$tweak.name] = $tweak }
