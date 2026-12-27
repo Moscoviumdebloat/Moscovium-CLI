@@ -67,6 +67,7 @@ function New-MoscoviumContext {
         Tweaks     = @()
         TweakCategories = @()
         Presets    = @()
+        MinBuild   = $null
         Apps       = @()
         AppCategories   = @()
         Guides     = @()

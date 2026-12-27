@@ -26,10 +26,11 @@ which ships with Windows, is enough.
 | **Mouse** | The Pointer Options tab: pointer speed, acceleration, snap-to, trails, hide-while-typing, CTRL highlight - applied live, plus a raw-input preset. |
 | **Package managers** | Install Chocolatey or Scoop from their own install scripts, with winget status alongside. |
 | **Customization** | The desktop app's shell replacements - Open-Shell, Nilesoft Shell, StartAllBack, ExplorerPatcher - each fetched from its vendor's current release. |
-| **67 tweaks** | Privacy & telemetry, AI features, Explorer & taskbar, gaming & performance, hardware, advanced. Applied, reverted, or reported on, with a label on the ones that carry a tradeoff. |
+| **70 tweaks** | Privacy & telemetry, AI features, Explorer & taskbar, gaming & performance, hardware, advanced. Applied, reverted, or reported on, with a label on the ones that carry a tradeoff. |
 | **127 apps** | The full curated winget catalog, plus direct-download and archive installers, across 8 categories. |
-| **36 toolbox actions** | A hardware scan, five presets, a before/after benchmark, DNS, cleanup, WinUtil, Win11Debloat, Windows Update policy, TCP autotuning, dynamic tick, CPU priority, and the classic control panels - each on its own, when you do not want the whole box. |
-| **Startup and Windows apps** | Turn startup apps on and off as Task Manager does, and remove or bring back preinstalled Windows apps. |
+| **39 toolbox actions** | A hardware scan, five presets, a before/after benchmark, a check for tweaks Windows undid, ping and drive health, DNS, cleanup, WinUtil, Win11Debloat, Windows Update policy, TCP autotuning, dynamic tick, CPU priority, and the classic control panels - each on its own, when you do not want the whole box. |
+| **Startup and Windows apps** | Turn startup apps and programs' scheduled tasks on and off, and remove or bring back preinstalled Windows apps. |
+| **Per-game settings** | High-performance GPU, CPU priority and fullscreen optimizations for one game, with undo. |
 | **6 guides** | The manual walkthroughs - BIOS, GPU control panels, network - that no tool can do for you. |
 | **App store** | Community releases from the Moscovium dev orgs on GitHub. |
 | **Personalise** | The desktop app's six cursor packs, fetched on demand, plus your own, and wallpaper. |
@@ -421,8 +422,22 @@ Find out what fits the PC, measure, apply, restart and measure again:
 .\moscovium.ps1 -Toolbox preset-gaming     # or safe, laptop, lowend, privacy
 ```
 
+After a Windows update, see which of your tweaks it undid and put them back:
+
+```powershell
+.\moscovium.ps1 -Toolbox drift
+```
+
 DNS changes remember what you had (`dns-restore`), and every `clean-*` action
 shows the size and asks before deleting. Deleted files are not recoverable.
+
+### One game
+
+```powershell
+.\moscovium.ps1 -Game "D:\Games\game.exe"                    # high-performance GPU, high priority
+.\moscovium.ps1 -Game "D:\Games\game.exe" -GameSettings fullscreen
+.\moscovium.ps1 -RevertGame "D:\Games\game.exe"
+```
 
 ### Startup and Windows apps
 
@@ -475,7 +490,7 @@ saved in the GUI runs here and vice versa.
   |_|  |_| \___/ |___/ \___| \___/   \_/   |_| \__,_||_| |_| |_|
 
   ──────────────────────────────────────────────────────────────────────────────
-  v2.1.0   ·   67 tweaks   ·   127 apps   ·   ● elevated
+  v2.1.0   ·   70 tweaks   ·   127 apps   ·   ● elevated
   ──────────────────────────────────────────────────────────────────────────────
 
   ─── Privacy & Telemetry ────────────────────────────────────────────────── 6/7
@@ -661,8 +676,8 @@ nothing. The CLI sends `-Config` alone, which is exactly what WinUtil's own
 
 It is deliberately not one of the toolbox actions. In the window it is the
 landing page, and in the menu it is the first entry; the Toolbox page and menu
-list the other thirty-six. `Get-ToolboxListActions` is the filtered list, and
-`-List toolbox` and `-Toolbox oneclick` still see all thirty-seven.
+list the other thirty-nine. `Get-ToolboxListActions` is the filtered list, and
+`-List toolbox` and `-Toolbox oneclick` still see all forty.
 
 It runs six steps behind a single confirmation, after listing both third-party
 URLs and everything it is about to do:

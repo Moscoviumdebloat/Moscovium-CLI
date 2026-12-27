@@ -94,6 +94,7 @@ function Get-GraphicsAdapter {
             DriverDate    = $date
             Vendor        = $vendor
             PciId         = $pci
+            DeviceId      = [string]$row.PNPDeviceID
             # Kept so the difference is visible when it disagrees with the PCI id.
             ReportedBy    = [string]$row.AdapterCompatibility
         })

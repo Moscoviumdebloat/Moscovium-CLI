@@ -844,6 +844,63 @@
           "value": "disabled"
         }
       ]
+    },
+    {
+      "name": "Disable Developer Tool Telemetry",
+      "description": "Opts out of usage data from PowerShell 7, the .NET SDK and VS Code. VS Code will say the setting is managed by your organization. Takes effect after signing out.",
+      "category": "Privacy & Telemetry",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "HKEY_CURRENT_USER\\Environment",
+          "name": "POWERSHELL_TELEMETRY_OPTOUT",
+          "type": "String",
+          "value": "1"
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Environment",
+          "name": "DOTNET_CLI_TELEMETRY_OPTOUT",
+          "type": "String",
+          "value": "1"
+        },
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\VSCode",
+          "name": "TelemetryLevel",
+          "type": "String",
+          "value": "off"
+        }
+      ]
+    },
+    {
+      "name": "Disable Office Telemetry",
+      "description": "Sets the Office diagnostic data policy to send neither required nor optional data. Microsoft does not document the value itself, and some editions may ignore it.",
+      "category": "Privacy & Telemetry",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Policies\\Microsoft\\office\\common\\clienttelemetry",
+          "name": "SendTelemetry",
+          "type": "DWord",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "name": "GPU Message Signaled Interrupts",
+      "description": "Switches the graphics card from shared interrupts to MSI, only where its driver declares support. Recent drivers already do this. Requires reboot.",
+      "category": "Hardware & Gaming",
+      "kind": "Registry",
+      "risk": "Experimental",
+      "registry": [
+        {
+          "path": "Gpu",
+          "name": "MSISupported",
+          "type": "GpuInterrupt",
+          "value": 1
+        }
+      ]
     }
   ],
   "presets": [
@@ -942,8 +999,17 @@
         "Disable AI in Paint, Notepad and Edge",
         "Disable Telemetry Services and Tasks",
         "Disable Cloud Clipboard",
-        "Edge Debloat"
+        "Edge Debloat",
+        "Disable Developer Tool Telemetry",
+        "Disable Office Telemetry"
       ]
     }
-  ]
+  ],
+  "minBuild": {
+    "Disable Recall": 26100,
+    "Disable Copilot and Click to Do": 22621,
+    "Disable AI in Paint, Notepad and Edge": 22621,
+    "Optimizations for Windowed Games": 22000,
+    "End Task with Right Click": 22631
+  }
 }

@@ -256,6 +256,24 @@ function Get-BackupRecords {
         })
 }
 
+# Small name -> value files in the state folder.
+function Get-StateTable {
+    param([Parameter(Mandatory)][string]$File)
+
+    $table = @{}
+    $path = Join-Path $Ctx.StateDir $File
+    if (Test-Path -LiteralPath $path) {
+        (Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $table[$_.Name] = $_.Value }
+    }
+    return $table
+}
+
+function Save-StateTable {
+    param([Parameter(Mandatory)][string]$File, [Parameter(Mandatory)][hashtable]$Table)
+    Initialize-State
+    [IO.File]::WriteAllText((Join-Path $Ctx.StateDir $File), ($Table | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
+}
+
 # Most recent snapshot taken for a given tweak, or $null if it was never applied
 # through this CLI.
 function Find-TweakBackup {

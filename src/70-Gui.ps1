@@ -875,11 +875,13 @@ function Update-GuiStartupRow {
     $ui.StartupRows.Children.Clear()
 
     $apps = @(Get-StartupApp | Sort-Object -Property Name)
-    foreach ($enabled in @($true, $false)) {
-        $group = @($apps | Where-Object { $_.Enabled -eq $enabled })
+    foreach ($kind in @(@($false, $true), @($false, $false), @($true, $true), @($true, $false))) {
+        $task, $enabled = $kind
+        $group = @($apps | Where-Object { $_.Task -eq $task -and $_.Enabled -eq $enabled })
         if ($group.Count -eq 0) { continue }
 
         $title, $verb = if ($enabled) { 'On', 'Turn off' } else { 'Off', 'Turn on' }
+        if ($task) { $title = "Scheduled tasks, $($title.ToLowerInvariant())" }
         $ui.StartupRows.Children.Add((New-GuiGroupHeader -Title $title -Count $group.Count -First:($ui.StartupRows.Children.Count -eq 0))) | Out-Null
 
         foreach ($app in $group) {
@@ -904,6 +906,40 @@ function Update-GuiStartupRow {
             $row.Element.Child.Children.Add($toggle) | Out-Null
             $ui.StartupRows.Children.Add($row.Element) | Out-Null
         }
+    }
+}
+
+function Update-GuiGameRow {
+    if (-not $Ctx.Gui) { return }
+    $ui = $Ctx.Gui.Ui
+    $ui.GameRows.Children.Clear()
+
+    # Typing a path passes through many that are not a game yet.
+    if (-not $ui.GamePath.Text) { return }
+    try { $path = Resolve-GamePath -Path $ui.GamePath.Text } catch { return }
+
+    foreach ($id in $GameSettings.Keys) {
+        $on = (Get-TweakStatus -Tweak (New-GameTweak -Path $path -Setting $id)) -eq 'Applied'
+        $row = New-GuiRow -Item $id -Primary $GameSettings[$id] -Secondary $(if ($on) { 'On' } else { 'Off' }) -NoCheckBox
+
+        $toggle = New-Object Windows.Controls.Button
+        $toggle.Content = if ($on) { 'Turn off' } else { 'Turn on' }
+        $toggle.Padding = New-Object Windows.Thickness 12, 4, 12, 4
+        $toggle.Margin = New-Object Windows.Thickness 8, 0, 0, 0
+        $toggle.VerticalAlignment = 'Center'
+        $toggle.Tag = [pscustomobject]@{ Path = $path; Id = $id; On = $on }
+        [Windows.Controls.Grid]::SetColumn($toggle, 2)
+        [Windows.Automation.AutomationProperties]::SetName($toggle, "$($toggle.Content): $($GameSettings[$id])")
+
+        $toggle.Add_Click({
+            param($sender, $e)
+            $game = $sender.Tag
+            Invoke-GuiWork -Label 'game settings' -Work { Set-GameSetting -Path $game.Path -Settings $game.Id -Revert:$game.On }
+            Update-GuiGameRow
+        })
+
+        $row.Element.Child.Children.Add($toggle) | Out-Null
+        $ui.GameRows.Children.Add($row.Element) | Out-Null
     }
 }
 
@@ -1461,6 +1497,7 @@ function New-GuiWindow {
         'AppSearchSummary', 'ChkWinget', 'ChkChoco', 'ChkScoop',
         'CustomizationPanel', 'CustomizationRows',
         'StartupPanel', 'StartupRows', 'WindowsAppsPanel', 'WindowsAppRows', 'BtnRemoveApps',
+        'GamePanel', 'GamePath', 'BtnGameBrowse', 'GameRows',
         'OneClickSteps', 'OneClickBlurb', 'BtnOneClick', 'BtnOneClickToolbox',
         'TaskSummary', 'CpuValue', 'CpuBar', 'CpuDetail', 'MemValue', 'MemBar', 'MemDetail',
         'DiskValue', 'DiskBar', 'DiskDetail', 'NetValue', 'NetDetail',
@@ -1585,8 +1622,8 @@ function New-GuiWindow {
 
     # Order has to match the ListBoxItems in the XAML and the $panels array in
     # the SelectionChanged handler. -1 means "no count worth showing".
-    $navNames  = @('One click', 'Tasks', 'Tweaks', 'Apps', 'Search apps', 'Package managers', 'Store', 'Toolbox', 'Startup apps', 'Windows apps', 'Guides', 'Personalise', 'Mouse', 'Drivers', 'Counter-Strike 2', 'CS:GO', 'Customization', 'Profiles', 'Settings')
-    $navCounts = @(-1, -1, $Ctx.Tweaks.Count, $Ctx.Apps.Count, -1, @(Get-PackageManagers).Count, -1, @(Get-ToolboxListActions).Count, -1, -1, $Ctx.Guides.Count, -1, -1, -1, -1, -1, @(Get-CustomizationTools).Count, -1, -1)
+    $navNames  = @('One click', 'Tasks', 'Tweaks', 'Apps', 'Search apps', 'Package managers', 'Store', 'Toolbox', 'Startup apps', 'Windows apps', 'Guides', 'Personalise', 'Mouse', 'Drivers', 'Game settings', 'Counter-Strike 2', 'CS:GO', 'Customization', 'Profiles', 'Settings')
+    $navCounts = @(-1, -1, $Ctx.Tweaks.Count, $Ctx.Apps.Count, -1, @(Get-PackageManagers).Count, -1, @(Get-ToolboxListActions).Count, -1, -1, $Ctx.Guides.Count, -1, -1, -1, -1, -1, -1, @(Get-CustomizationTools).Count, -1, -1)
 
     # The item Content becomes a DockPanel below, so the labels are no longer
     # readable off the ListBox. Keep them where a handler can still find them.
@@ -1643,7 +1680,7 @@ function New-GuiWindow {
                     $Ctx.Gui.Ui.ToolboxPanel, $Ctx.Gui.Ui.StartupPanel, $Ctx.Gui.Ui.WindowsAppsPanel,
                     $Ctx.Gui.Ui.GuidesPanel, $Ctx.Gui.Ui.PersonalizePanel,
                     $Ctx.Gui.Ui.MousePanel, $Ctx.Gui.Ui.DriversPanel,
-                    $Ctx.Gui.Ui.Cs2Panel, $Ctx.Gui.Ui.CsgoPanel,
+                    $Ctx.Gui.Ui.GamePanel, $Ctx.Gui.Ui.Cs2Panel, $Ctx.Gui.Ui.CsgoPanel,
                     $Ctx.Gui.Ui.CustomizationPanel, $Ctx.Gui.Ui.ProfilesPanel, $Ctx.Gui.Ui.SettingsPanel)
         for ($i = 0; $i -lt $panels.Count; $i++) {
             $panels[$i].Visibility = if ($i -eq $sender.SelectedIndex) { 'Visible' } else { 'Collapsed' }
@@ -1677,6 +1714,14 @@ function New-GuiWindow {
     $ui.BtnTweakAll.Add_Click({ foreach ($r in $Ctx.Gui.Rows.Tweaks) { $r.CheckBox.IsChecked = $true } })
     $ui.BtnTweakNone.Add_Click({ foreach ($r in $Ctx.Gui.Rows.Tweaks) { $r.CheckBox.IsChecked = $false } })
     $ui.BtnAppNone.Add_Click({ foreach ($r in $Ctx.Gui.Rows.Apps) { $r.CheckBox.IsChecked = $false } })
+
+    # ---- game settings -----------------------------------------------------
+    $ui.GamePath.Add_TextChanged({ Update-GuiGameRow })
+    $ui.BtnGameBrowse.Add_Click({
+        $dialog = New-Object Windows.Forms.OpenFileDialog
+        $dialog.Filter = 'Game (*.exe)|*.exe'
+        if ($dialog.ShowDialog() -eq [Windows.Forms.DialogResult]::OK) { $Ctx.Gui.Ui.GamePath.Text = $dialog.FileName }
+    })
 
     # ---- Windows apps ------------------------------------------------------
     $ui.BtnRemoveApps.Add_Click({
