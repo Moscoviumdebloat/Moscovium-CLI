@@ -1,10 +1,9 @@
 # =============================================================================
 # Applying, reverting and reporting on tweaks.
 #
-# Most tweaks are a list of registry values. Four are actions rather than state
-# ("kind" in the catalog): PowerPlan, RestorePoint, CleanDisk, CleanTemp. Only
-# PowerPlan is reversible, and only because we record the previously active
-# scheme before switching.
+# Most tweaks are a list of values: registry values, or the system values in
+# 15-System.ps1. Three are actions rather than state ("kind" in the catalog) and
+# cannot be undone: RestorePoint, CleanDisk, CleanTemp.
 # =============================================================================
 
 function Test-TweakNeedsAdmin {
@@ -13,6 +12,8 @@ function Test-TweakNeedsAdmin {
     if ($Tweak.kind -ne 'Registry') { return $true }
 
     foreach ($value in @($Tweak.registry)) {
+        if ($value.type -eq 'DirectX') { continue }
+        if (Test-SystemValueType $value.type) { return $true }
         if ((Resolve-RegistryPath -FullPath $value.path).NeedsAdmin) { return $true }
     }
     return $false
@@ -23,7 +24,10 @@ function Get-TweakStatus {
 
     if ($Tweak.kind -ne 'Registry') { return 'Action' }
 
-    $values = @($Tweak.registry)
+    # A service or task this PC does not have cannot be applied or missing.
+    $values = @($Tweak.registry | Where-Object {
+        -not (Test-SystemValueType $_.type) -or (Get-TweakValueSnapshot -Item $_)
+    })
     if ($values.Count -eq 0) { return 'Unknown' }
 
     $applied = 0
@@ -48,26 +52,9 @@ function Get-ActivePowerScheme {
 }
 
 function Invoke-TweakAction {
-    param(
-        [Parameter(Mandatory)]$Tweak,
-        [Parameter(Mandatory)]$BackupEntry
-    )
+    param([Parameter(Mandatory)]$Tweak)
 
     switch ($Tweak.kind) {
-
-        'PowerPlan' {
-            $previous = Get-ActivePowerScheme
-            if ($previous) { $BackupEntry.extra = @{ previousScheme = $previous } }
-
-            # Well-known GUID of the built-in High performance scheme.
-            $highPerformance = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
-            & powercfg.exe -setactive $highPerformance | Out-Null
-
-            if ($LASTEXITCODE -ne 0) {
-                throw "powercfg exited with code $LASTEXITCODE. The High performance plan may be hidden by your OEM or by group policy."
-            }
-            return
-        }
 
         'RestorePoint' {
             Enable-ComputerRestore -Drive "$env:SystemDrive\" -ErrorAction Stop
@@ -152,29 +139,34 @@ function Invoke-TweakApply {
 
     try {
         if ($Tweak.kind -ne 'Registry') {
-            Invoke-TweakAction -Tweak $Tweak -BackupEntry $entry
+            Invoke-TweakAction -Tweak $Tweak
+            $BackupRecord.entries[$Tweak.name] = $entry
+            Save-BackupRecord -Record $BackupRecord | Out-Null
         }
         else {
-            # Snapshot everything first so a failure part-way through still
-            # leaves a complete, usable undo record.
+            # Snapshot everything and get it on disk before the first write, so a
+            # failure part-way through, or a closed window, can still be undone.
+            $present = [System.Collections.Generic.List[object]]::new()
             $entry.values = @(foreach ($value in @($Tweak.registry)) {
-                Get-RegistryValueSnapshot -Path $value.path -Name $value.name
+                $snapshot = Get-TweakValueSnapshot -Item $value
+                if ($snapshot) { $present.Add($value); $snapshot }
+                else { Write-Log "$($Tweak.name): this PC has no $($value.type) '$($value.path)'" }
             })
-
-            foreach ($value in @($Tweak.registry)) {
-                Set-RegistryValue -Path $value.path -Name $value.name -Type $value.type -Value $value.value
+            if ($present.Count -eq 0) {
+                Write-Warn "$($Tweak.name) - skipped, this PC does not have it."
+                $Ctx.Skipped++
+                return
             }
+            $BackupRecord.entries[$Tweak.name] = $entry
+            Save-BackupRecord -Record $BackupRecord | Out-Null
+
+            foreach ($value in $present) { Set-TweakValue -Item $value }
         }
 
-        $BackupRecord.entries[$Tweak.name] = $entry
         Write-Ok $Tweak.name
         $Ctx.Applied++
     }
     catch {
-        # Keep whatever we snapshotted: values written before the failure still
-        # need to be revertible.
-        if ($entry.values.Count -gt 0) { $BackupRecord.entries[$Tweak.name] = $entry }
-
         Write-Err "$($Tweak.name) - $($_.Exception.Message)"
         $Ctx.Failed++
     }
@@ -199,10 +191,13 @@ function Invoke-TweakRevert {
         return
     }
 
-    if ($Tweak.kind -ne 'Registry') {
-        if ($Tweak.kind -eq 'PowerPlan' -and $entry.extra -and $entry.extra.previousScheme) {
+    # The entry's kind, not the tweak's: 2.1.0 and older saved the power plan as
+    # an action.
+    if ($entry.kind -ne 'Registry') {
+        if ($entry.kind -eq 'PowerPlan' -and $entry.extra -and $entry.extra.previousScheme) {
             try {
                 & powercfg.exe -setactive $entry.extra.previousScheme | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw "powercfg exited with code $LASTEXITCODE." }
                 Write-Ok "$($Tweak.name) - restored power scheme $($entry.extra.previousScheme)"
                 $Ctx.Applied++
             }
@@ -227,12 +222,15 @@ function Invoke-TweakRevert {
     try {
         $createdKeys = [System.Collections.Generic.List[string]]::new()
 
-        foreach ($value in @($entry.values)) {
+        foreach ($snapshot in @($entry.values)) {
+            $value = Find-OriginalValue -Snapshot $snapshot -Tweak $Tweak
             if ($value.existed) {
-                Set-RegistryValue -Path $value.path -Name $value.name -Type $value.type -Value $value.value
+                # Uninstalled since: there is nothing left to put back.
+                if ((Test-SystemValueType $value.type) -and -not (Get-TweakValueSnapshot -Item $value)) { continue }
+                Set-TweakValue -Item $value
             }
             else {
-                Remove-RegistryValue -Path $value.path -Name $value.name
+                Remove-TweakValue -Item $value
                 if (-not $value.keyExisted) { $createdKeys.Add($value.path) }
             }
         }
@@ -250,6 +248,15 @@ function Invoke-TweakRevert {
     catch {
         Write-Err "$($Tweak.name) - $($_.Exception.Message)"
         $Ctx.Failed++
+    }
+}
+
+# Named before the confirmation, so -Apply all cannot slip one of these past.
+function Write-TweakRisk {
+    param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Tweaks)
+
+    foreach ($tweak in $Tweaks) {
+        if ($tweak.risk -ne 'Safe') { Write-Warn "$($tweak.name) [$($tweak.risk)] - $($tweak.description)" }
     }
 }
 
@@ -330,6 +337,7 @@ function Show-TweakStatus {
             # status column never runs into the name.
             Write-Line "  $glyph " -Color $color -NoNewline
             Write-Line $tweak.name.PadRight(46) -Color $(if ($status -eq 'NotApplied') { Get-Color 'Muted' } else { Get-Color 'Text' }) -NoNewline
+            if ($tweak.risk -ne 'Safe') { $label = $label.PadRight(9) + $tweak.risk.ToLowerInvariant() }
             Write-Line $label -Color $color
         }
     }

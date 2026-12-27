@@ -1,7 +1,7 @@
 # =============================================================================
 # Interactive menus.
 #
-# This is what `irm moscovium.win | iex` lands in, so it has to work in a plain
+# This is what `irm <url> | iex` lands in, so it has to work in a plain
 # console with no arguments. Show-Selector drives every list; when the host
 # cannot read individual keypresses it degrades to a numbered prompt rather than
 # failing.
@@ -445,12 +445,13 @@ function Show-TweakMenu {
         -Label { param($t) $t.name } `
         -Sublabel {
             param($t)
-            switch ($statuses[$t.name]) {
+            $state = switch ($statuses[$t.name]) {
                 'Applied'    { 'applied' }
                 'Partial'    { 'partial' }
                 'Action'     { 'action' }
-                default      { '' }
             }
+            $risk = if ($t.risk -ne 'Safe') { $t.risk.ToLowerInvariant() }
+            @($state, $risk | Where-Object { $_ }) -join ', '
         }
 
     if (-not $result.Confirmed -or $result.Selected.Count -eq 0) { return }
@@ -466,6 +467,7 @@ function Show-TweakMenu {
 
     Write-Banner
     foreach ($tweak in $result.Selected) { Write-Info $tweak.name }
+    if ($mode.Selected[0].Mode -eq 'Apply') { Write-TweakRisk -Tweaks $result.Selected }
 
     if (Confirm-Action "$($mode.Selected[0].Mode) these $($result.Selected.Count) tweak(s)?" -DefaultYes) {
         Invoke-Tweaks -Tweaks $result.Selected -Mode $mode.Selected[0].Mode
@@ -513,6 +515,39 @@ function Show-ToolboxMenu {
 
     Write-Banner
     Invoke-ToolboxAction -Id $result.Selected[0].Id
+    Wait-ForKey
+}
+
+function Show-StartupMenu {
+    $apps = @(Get-StartupApp | Sort-Object Name)
+    if ($apps.Count -eq 0) { Write-Banner; Write-Info 'Nothing starts with Windows.'; Wait-ForKey; return }
+
+    $result = Show-Selector -Items $apps -Title 'Startup apps' `
+        -Subtitle 'Pick the ones to switch: on goes off, off goes on' `
+        -Label { param($a) $a.Name } `
+        -Sublabel { param($a) $(if ($a.Enabled) { 'on' } else { 'off' }) + $(if ($a.NeedsAdmin) { ', all users' } else { '' }) }
+
+    if (-not $result.Confirmed -or $result.Selected.Count -eq 0) { return }
+
+    Write-Banner
+    foreach ($app in $result.Selected) { Set-StartupApp -App $app -Enabled (-not $app.Enabled) }
+    Wait-ForKey
+}
+
+function Show-RemoveAppMenu {
+    $apps = @()
+    try { $apps = @(Get-RemovableApp | Sort-Object Name) }
+    catch { Write-Banner; Write-Err "Could not list Windows apps: $($_.Exception.Message)"; Wait-ForKey; return }
+    if ($apps.Count -eq 0) { Write-Banner; Write-Ok 'None of the removable Windows apps are installed.'; Wait-ForKey; return }
+
+    $result = Show-Selector -Items $apps -Title 'Remove Windows apps' `
+        -Subtitle 'Removed for this user. Bring one back with -RestoreApp' `
+        -Label { param($a) $a.Name } -Sublabel { param($a) $a.Package }
+
+    if (-not $result.Confirmed -or $result.Selected.Count -eq 0) { return }
+
+    Write-Banner
+    Remove-WindowsApp -Apps $result.Selected
     Wait-ForKey
 }
 
@@ -614,9 +649,6 @@ function Show-CustomizationMenu {
 # Deliberately no "install all drivers" - see the note at the top of 47-Drivers.
 function Show-DriverMenu {
     while ($true) {
-        $adapters = @()
-        try { $adapters = @(Get-GraphicsAdapter) } catch { }
-
         $problems = @()
         try { $problems = @(Get-DriverProblemDevice) } catch { }
 
@@ -956,7 +988,9 @@ function Show-MainMenu {
         [pscustomobject]@{ Name = 'One click'; Hint = 'The whole debloat pass - 6 steps, one prompt';         Action = 'oneclick' }
         [pscustomobject]@{ Name = 'Tweaks';   Hint = "$($Ctx.Tweaks.Count) registry tweaks, apply or revert"; Action = 'tweaks' }
         [pscustomobject]@{ Name = 'Apps';     Hint = "$($Ctx.Apps.Count) curated packages";                    Action = 'apps' }
-        [pscustomobject]@{ Name = 'Toolbox';  Hint = 'Debloat scripts, network, boot, control panels';         Action = 'toolbox' }
+        [pscustomobject]@{ Name = 'Toolbox';  Hint = 'Scan, presets, benchmark, DNS, cleanup, debloat scripts'; Action = 'toolbox' }
+        [pscustomobject]@{ Name = 'Startup';  Hint = 'Choose which apps start with Windows';                  Action = 'startup' }
+        [pscustomobject]@{ Name = 'Remove apps'; Hint = 'Take out the Windows apps you do not use';             Action = 'removeapps' }
         [pscustomobject]@{ Name = 'Profiles'; Hint = 'Save or run a setup checklist';                          Action = 'profiles' }
         [pscustomobject]@{ Name = 'Search apps'; Hint = 'Find anything in winget, Chocolatey or Scoop';         Action = 'findapp' }
         [pscustomobject]@{ Name = 'Packages'; Hint = 'Install Chocolatey or Scoop';                             Action = 'packages' }
@@ -989,6 +1023,8 @@ function Show-MainMenu {
             'tweaks'   { Show-TweakMenu }
             'apps'     { Show-AppMenu }
             'toolbox'  { Show-ToolboxMenu }
+            'startup'  { Show-StartupMenu }
+            'removeapps' { Show-RemoveAppMenu }
             'profiles' { Show-ProfileMenu }
             'findapp'  { Show-AppSearchMenu }
             'packages' { Show-PackageMenu }

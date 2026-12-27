@@ -5,12 +5,16 @@
 # tools/Sync-Catalog.ps1 and embedded into the bundle by build.ps1, so the single
 # distributed moscovium.ps1 has no runtime dependency on the repo.
 #
-# build.ps1 rewrites the two assignments below. When they are empty we are
+# tweaks-extra.json is the CLI's own: new tweaks, corrected copies of generated
+# ones (same name wins), and risk labels. Sync-Catalog never touches it.
+#
+# build.ps1 rewrites the three assignments below. When they are empty we are
 # running from the source tree, so fall back to reading data/ from disk.
 # =============================================================================
 
 $EmbeddedTweaksJson = ''
 $EmbeddedAppsJson = ''
+$EmbeddedExtraTweaksJson = ''
 
 function Get-CatalogJson {
     param(
@@ -39,7 +43,22 @@ function Initialize-Catalog {
     $tweakData = Get-CatalogJson -Embedded $EmbeddedTweaksJson -FileName 'tweaks.json' | ConvertFrom-Json
     $appData   = Get-CatalogJson -Embedded $EmbeddedAppsJson   -FileName 'apps.json'   | ConvertFrom-Json
 
-    $Ctx.Tweaks          = @($tweakData.tweaks)
+    $extraData = Get-CatalogJson -Embedded $EmbeddedExtraTweaksJson -FileName 'tweaks-extra.json' | ConvertFrom-Json
+
+    $Ctx.Presets = @($extraData.presets)
+
+    $extras = @{}
+    foreach ($tweak in $extraData.tweaks) { $extras[$tweak.name] = $tweak }
+
+    $known = @($tweakData.tweaks | ForEach-Object { $_.name })
+    $Ctx.Tweaks = @(
+        foreach ($tweak in $tweakData.tweaks) {
+            if ($extras.ContainsKey($tweak.name)) { $extras[$tweak.name]; continue }
+            $risk = $extraData.risks.PSObject.Properties[$tweak.name]
+            $tweak | Add-Member -NotePropertyName 'risk' -NotePropertyValue $(if ($risk) { $risk.Value } else { 'Safe' }) -PassThru
+        }
+        $extraData.tweaks | Where-Object { $known -notcontains $_.name }
+    )
     $Ctx.TweakCategories = @($tweakData.categories)
     $Ctx.Apps            = @($appData.apps)
     $Ctx.AppCategories   = @($appData.categories)

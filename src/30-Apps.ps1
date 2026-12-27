@@ -14,8 +14,7 @@
 # winget's "nothing to do" results are non-zero exit codes rather than errors.
 $WingetBenignExitCodes = @(
     -1978335135,  # 0x8A150061 package already installed
-    -1978335189,  # 0x8A15002B no applicable upgrade
-    -1978335212   # 0x8A150014 no applicable installer, usually an arch mismatch
+    -1978335189   # 0x8A15002B no applicable upgrade
 )
 
 function Test-WingetAvailable {
@@ -124,7 +123,7 @@ function Resolve-LatestDownloadUrl {
 }
 
 function Get-DownloadPath {
-    param([Parameter(Mandatory)][string]$Url, [Parameter(Mandatory)][string]$AppName)
+    param([Parameter(Mandatory)][string]$Url)
 
     $leaf = ''
     try { $leaf = [IO.Path]::GetFileName(([Uri]$Url).LocalPath) } catch { }
@@ -211,6 +210,10 @@ function Save-RemoteFile {
 
         $output.Close(); $output = $null
         Clear-InlineLine
+
+        # A dropped connection can end the stream early without an error, and
+        # what comes out of here gets executed.
+        if ($total -gt 0 -and $done -ne $total) { throw "got $done of $total bytes." }
     }
     catch {
         throw "Download failed: $($_.Exception.Message)"
@@ -238,7 +241,7 @@ function Install-FromDownload {
         $url = Resolve-LatestDownloadUrl -PageUrl $App.resolvePageUrl -Pattern $App.resolvePattern -Fallback $App.downloadUrl
     }
 
-    $destination = Get-DownloadPath -Url $url -AppName $App.name
+    $destination = Get-DownloadPath -Url $url
     Write-Step "Downloading $($App.name)"
     Write-Info $url
 
@@ -373,6 +376,7 @@ function Install-App {
             $Ctx.Applied++
         }
         else {
+            if ($result.ExitCode -eq -1978335212) { throw "winget has no package with the id $($App.wingetId)." }
             throw "winget exited with code $($result.ExitCode)."
         }
     }

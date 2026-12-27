@@ -407,7 +407,8 @@ function Update-GuiTweakRow {
                 default   { '',        '#FF8B81A8', '#FF150F22' }
             }
 
-            $row = New-GuiRow -Item $tweak -Primary $tweak.name -Secondary $tweak.description `
+            $detail = if ($tweak.risk -ne 'Safe') { "$($tweak.risk). $($tweak.description)" } else { $tweak.description }
+            $row = New-GuiRow -Item $tweak -Primary $tweak.name -Secondary $detail `
                 -Status $label -StatusBrush $ink -StatusFill $fill
             $ui.TweakRows.Children.Add($row.Element) | Out-Null
             $built.Add($row)
@@ -1693,7 +1694,7 @@ function New-GuiWindow {
             default  { 'cpu' }
         }
         # Re-sort what we already have rather than waiting a whole tick.
-        $Ctx.Gui.Monitor.Processes = @(Sort-TaskProcess -Processes @($Ctx.Gui.Monitor.Processes) -Key $Ctx.Gui.Monitor.SortKey)
+        $Ctx.Gui.Monitor.Processes = @(Get-SortedTaskProcess -Processes @($Ctx.Gui.Monitor.Processes) -Key $Ctx.Gui.Monitor.SortKey)
         Update-GuiTaskSample
     })
 

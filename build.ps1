@@ -6,7 +6,7 @@
     The distributed artifact has to be one self-contained file, because the
     headline entry point is:
 
-        irm https://moscovium.win | iex
+        irm https://raw.githubusercontent.com/Moscoviumdebloat/Moscovium-CLI/main/moscovium.ps1 | iex
 
     which has nowhere to put a second file. So this concatenates every src/*.ps1
     in name order, embeds the JSON catalogs as here-strings, and wraps the whole
@@ -45,7 +45,10 @@ function Get-SourceBuildId {
     $inputs = @(Get-ChildItem -LiteralPath $SrcDir -Filter '*.ps1' -File) +
               @(Get-ChildItem -LiteralPath $DataDir -File)
 
-    $parts = foreach ($file in ($inputs | Sort-Object -Property Name)) {
+    # Ordinal: Sort-Object orders 'a-b' and 'a.b' differently in 5.1 and 7.
+    [Array]::Sort([string[]]$inputs.Name, $inputs, [StringComparer]::Ordinal)
+
+    $parts = foreach ($file in $inputs) {
         $content = [string](Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8)
         # Normalise endings so the id does not depend on how the tree was checked out.
         $file.Name + "`n" + ($content -replace "`r`n", "`n")
@@ -162,7 +165,7 @@ $header = @"
     Windows debloat and setup toolbox - the command line companion to
     https://github.com/Moscoviumdebloat/Moscovium
 
-        irm https://moscovium.win | iex
+        irm https://raw.githubusercontent.com/Moscoviumdebloat/Moscovium-CLI/main/moscovium.ps1 | iex
 
     Build $BuildId  (a digest of src/ and data/ - same sources, same id).
     Check with:  .\moscovium.ps1 -Version
@@ -187,6 +190,11 @@ param(
     # Other actions
     [switch]  `$Gui,
     [switch]  `$Tasks,
+    [switch]  `$Startup,
+    [string[]]`$DisableStartup,
+    [string[]]`$EnableStartup,
+    [string[]]`$RemoveApp,
+    [string[]]`$RestoreApp,
     [string]  `$InstallManager,
     [string]  `$Customize,
     [string]  `$FindApp,
@@ -269,8 +277,11 @@ $footer = @"
     `$previousEncoding = Initialize-ConsoleEncoding
 
     try {
-        `$exitCode = Invoke-Main -Bound `$BoundParameters
-        if (`$exitCode -ne 0) { `$global:LASTEXITCODE = `$exitCode }
+        # Last item only: anything an action leaks to the pipeline comes out first.
+        `$exitCode = Invoke-Main -Bound `$BoundParameters | Select-Object -Last 1
+        # Always set, or a native tool's harmless code (winget: already installed)
+        # is left behind looking like our failure.
+        `$global:LASTEXITCODE = [int]`$exitCode
     }
     catch {
         Write-Host ''
@@ -319,6 +330,7 @@ foreach ($file in $sources) {
     # Embedding happens after indenting: see Set-EmbeddedLiteral.
     if ($file.Name -eq '01-Catalog.ps1') {
         $text = Set-EmbeddedLiteral -Text $text -Name 'EmbeddedTweaksJson' -Content (Read-DataFile 'tweaks.json')
+        $text = Set-EmbeddedLiteral -Text $text -Name 'EmbeddedExtraTweaksJson' -Content (Read-DataFile 'tweaks-extra.json')
         $text = Set-EmbeddedLiteral -Text $text -Name 'EmbeddedAppsJson'   -Content (Read-DataFile 'apps.json')
     }
     if ($file.Name -eq '40-Toolbox.ps1') {

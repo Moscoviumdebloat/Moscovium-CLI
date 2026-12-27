@@ -1,0 +1,949 @@
+{
+  "risks": {
+    "Disable Memory Integrity (HVCI)": "Security risk",
+    "Disable Location Tracking": "Situational",
+    "Set Time to UTC": "Situational",
+    "Disable Lock Screen": "Situational",
+    "Disable Fullscreen Optimizations": "Situational",
+    "Disable Background Apps": "Situational",
+    "Disable Multiplane Overlay": "Situational",
+    "Disable Storage Sense": "Situational",
+    "Disable Reserved Storage": "Situational",
+    "Prefer IPv4 over IPv6": "Situational",
+    "Disable Teredo": "Situational",
+    "Remove Temp Files": "Situational"
+  },
+  "tweaks": [
+    {
+      "name": "Disable Mouse Acceleration",
+      "description": "Removes mouse acceleration for consistent aiming. Takes effect after signing out; the Mouse page applies it live.",
+      "category": "Gaming & Performance",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "HKEY_CURRENT_USER\\Control Panel\\Mouse",
+          "name": "MouseSpeed",
+          "type": "String",
+          "value": "0"
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Control Panel\\Mouse",
+          "name": "MouseThreshold1",
+          "type": "String",
+          "value": "0"
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Control Panel\\Mouse",
+          "name": "MouseThreshold2",
+          "type": "String",
+          "value": "0"
+        }
+      ]
+    },
+    {
+      "name": "Disable Sticky Keys",
+      "description": "Stops the Shift-pressed-5-times Sticky Keys prompt. Takes effect after signing out.",
+      "category": "Gaming & Performance",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "HKEY_CURRENT_USER\\Control Panel\\Accessibility\\StickyKeys",
+          "name": "Flags",
+          "type": "String",
+          "value": "506"
+        }
+      ]
+    },
+    {
+      "name": "Visual Effects: Best Performance",
+      "description": "Turns off animations and eye candy for snappier UI.",
+      "category": "Gaming & Performance",
+      "kind": "Registry",
+      "registry": [
+        {
+          "path": "HKEY_CURRENT_USER\\Control Panel\\Desktop",
+          "name": "DragFullWindows",
+          "type": "String",
+          "value": "0"
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Control Panel\\Desktop",
+          "name": "MenuShowDelay",
+          "type": "String",
+          "value": "0"
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Control Panel\\Desktop\\WindowMetrics",
+          "name": "MinAnimate",
+          "type": "String",
+          "value": "0"
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Control Panel\\Keyboard",
+          "name": "KeyboardDelay",
+          "type": "String",
+          "value": "0"
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "ListviewAlphaSelect",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "ListviewShadow",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "TaskbarAnimations",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VisualEffects",
+          "name": "VisualFXSetting",
+          "type": "DWord",
+          "value": 3
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\DWM",
+          "name": "EnableAeroPeek",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "TaskbarMn",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "ShowTaskViewButton",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Search",
+          "name": "SearchboxTaskbarMode",
+          "type": "DWord",
+          "value": 0
+        }
+      ],
+      "risk": "Safe"
+    },
+    {
+      "name": "Disable CPU Mitigations",
+      "description": "Disables the Spectre variant 2 and Meltdown mitigations for a small CPU gain on older CPUs. Security tradeoff, requires reboot.",
+      "category": "Hardware & Gaming",
+      "kind": "Registry",
+      "risk": "Security risk",
+      "registry": [
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management",
+          "name": "FeatureSettingsOverride",
+          "type": "DWord",
+          "value": 3
+        },
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management",
+          "name": "FeatureSettingsOverrideMask",
+          "type": "DWord",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "name": "Disable Hibernation",
+      "description": "Turns hibernation off and removes hiberfil.sys (saves disk space). Fast Startup stops working too.",
+      "category": "Gaming & Performance",
+      "kind": "Registry",
+      "risk": "Situational",
+      "registry": [
+        {
+          "path": "Hibernation",
+          "name": "",
+          "type": "Hibernation",
+          "value": "off"
+        },
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FlyoutMenuSettings",
+          "name": "ShowHibernateOption",
+          "type": "DWord",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "High Performance Power Plan",
+      "description": "Switches Windows to the High Performance power plan so the CPU never downclocks.",
+      "category": "Hardware & Gaming",
+      "kind": "Registry",
+      "risk": "Situational",
+      "registry": [
+        {
+          "path": "ActivePowerPlan",
+          "name": "",
+          "type": "PowerPlan",
+          "value": "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c"
+        }
+      ]
+    },
+    {
+      "name": "Ultimate Performance Power Plan",
+      "description": "Adds and switches to the hidden Ultimate Performance plan. Uses more power; not for laptops on battery.",
+      "category": "Hardware & Gaming",
+      "kind": "Registry",
+      "risk": "Situational",
+      "registry": [
+        {
+          "path": "ActivePowerPlan",
+          "name": "",
+          "type": "PowerPlan",
+          "value": "d05c0b1e-7a11-4e5f-9c0d-4d6f73636f76"
+        }
+      ]
+    },
+    {
+      "name": "Disable PCIe Link Power Saving",
+      "description": "Keeps PCIe devices at full link power while plugged in. Applies to the active power plan.",
+      "category": "Hardware & Gaming",
+      "kind": "Registry",
+      "risk": "Situational",
+      "registry": [
+        {
+          "path": "501a4d13-42af-4429-9fd1-a8218c268e20\\ee12f906-d277-404b-b6da-e5fa1a576df5",
+          "name": "AC",
+          "type": "PowerSetting",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "Disable USB Selective Suspend",
+      "description": "Stops Windows suspending idle USB devices while plugged in. Helps with dropouts on mice, headsets and DACs.",
+      "category": "Hardware & Gaming",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "2a737441-1930-4402-8d77-b2bebba308a3\\48e6b7a6-50f5-4782-a5d4-53bb8f07e226",
+          "name": "AC",
+          "type": "PowerSetting",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "Disable Power Throttling",
+      "description": "Stops Windows slowing down background apps to save power. Shortens battery life on laptops. Requires reboot.",
+      "category": "Hardware & Gaming",
+      "kind": "Registry",
+      "risk": "Situational",
+      "registry": [
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Power\\PowerThrottling",
+          "name": "PowerThrottlingOff",
+          "type": "DWord",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "name": "Optimizations for Windowed Games",
+      "description": "Uses the newer flip presentation for DirectX 10 and 11 games in a window, for lower latency.",
+      "category": "Gaming & Performance",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "DirectXUserGlobalSettings",
+          "name": "SwapEffectUpgradeEnable",
+          "type": "DirectX",
+          "value": "1"
+        }
+      ]
+    },
+    {
+      "name": "Stop Controller Opening Game Bar",
+      "description": "The Xbox button on a controller no longer opens the Game Bar.",
+      "category": "Gaming & Performance",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\GameBar",
+          "name": "UseNexusForGameBarEnabled",
+          "type": "DWord",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "Disable Filter and Toggle Keys Shortcuts",
+      "description": "Stops the hold-Shift and hold-Num-Lock accessibility prompts. Takes effect after signing out.",
+      "category": "Gaming & Performance",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "HKEY_CURRENT_USER\\Control Panel\\Accessibility\\Keyboard Response",
+          "name": "Flags",
+          "type": "String",
+          "value": "122"
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Control Panel\\Accessibility\\ToggleKeys",
+          "name": "Flags",
+          "type": "String",
+          "value": "58"
+        }
+      ]
+    },
+    {
+      "name": "Disable Fast Startup",
+      "description": "Shut down fully instead of saving a partial hibernation image. Fixes odd driver and dual-boot problems; cold boots take a little longer.",
+      "category": "Gaming & Performance",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power",
+          "name": "HiberbootEnabled",
+          "type": "DWord",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "Remove Startup App Delay",
+      "description": "Launches startup apps as soon as you sign in instead of waiting for the PC to go idle.",
+      "category": "Gaming & Performance",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Serialize",
+          "name": "StartupDelayInMSec",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Serialize",
+          "name": "WaitForIdleState",
+          "type": "DWord",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "Disable Rarely Used Services",
+      "description": "Turns off the Retail Demo, Downloaded Maps, Wallet and Fax services. Takes effect after a restart.",
+      "category": "Advanced",
+      "kind": "Registry",
+      "risk": "Situational",
+      "registry": [
+        {
+          "path": "RetailDemo",
+          "name": "StartType",
+          "type": "Service",
+          "value": "disabled"
+        },
+        {
+          "path": "MapsBroker",
+          "name": "StartType",
+          "type": "Service",
+          "value": "disabled"
+        },
+        {
+          "path": "WalletService",
+          "name": "StartType",
+          "type": "Service",
+          "value": "disabled"
+        },
+        {
+          "path": "Fax",
+          "name": "StartType",
+          "type": "Service",
+          "value": "disabled"
+        }
+      ]
+    },
+    {
+      "name": "Stop Edge Running in Background",
+      "description": "Stops Edge preloading at sign-in and staying open after its last window closes.",
+      "category": "Gaming & Performance",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "StartupBoostEnabled",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "BackgroundModeEnabled",
+          "type": "DWord",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "Stop Apps Reopening After Restart",
+      "description": "Windows no longer reopens the apps you had running before a restart.",
+      "category": "Gaming & Performance",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon",
+          "name": "RestartApps",
+          "type": "DWord",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "Disable Last Access Timestamps",
+      "description": "Stops NTFS writing a timestamp each time a file is read. Some backup tools rely on it. Requires reboot.",
+      "category": "Advanced",
+      "kind": "Registry",
+      "risk": "Situational",
+      "registry": [
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\FileSystem",
+          "name": "NtfsDisableLastAccessUpdate",
+          "type": "DWord",
+          "value": -2147483647
+        }
+      ]
+    },
+    {
+      "name": "Disable Recall",
+      "description": "Turns Recall off. Windows deletes any saved Recall snapshots, and reverting does not bring them back. Requires reboot.",
+      "category": "Privacy & Telemetry",
+      "kind": "Registry",
+      "risk": "Situational",
+      "registry": [
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+          "name": "AllowRecallEnablement",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+          "name": "DisableAIDataAnalysis",
+          "type": "DWord",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "name": "Disable Copilot and Click to Do",
+      "description": "Turns off Click to Do and the built-in Copilot, and hides its taskbar button. Does not uninstall the Copilot app.",
+      "category": "Privacy & Telemetry",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+          "name": "DisableClickToDo",
+          "type": "DWord",
+          "value": 1
+        },
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsCopilot",
+          "name": "TurnOffWindowsCopilot",
+          "type": "DWord",
+          "value": 1
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsCopilot",
+          "name": "TurnOffWindowsCopilot",
+          "type": "DWord",
+          "value": 1
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "ShowCopilotButton",
+          "type": "DWord",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "Disable AI in Paint, Notepad and Edge",
+      "description": "Removes Cocreator, generative fill and Image Creator from Paint, AI writing tools from Notepad, and the Edge sidebar.",
+      "category": "Privacy & Telemetry",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
+          "name": "DisableCocreator",
+          "type": "DWord",
+          "value": 1
+        },
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
+          "name": "DisableGenerativeFill",
+          "type": "DWord",
+          "value": 1
+        },
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
+          "name": "DisableImageCreator",
+          "type": "DWord",
+          "value": 1
+        },
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\WindowsNotepad",
+          "name": "DisableAIFeatures",
+          "type": "DWord",
+          "value": 1
+        },
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "HubsSidebarEnabled",
+          "type": "DWord",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "Disable Windows Ads and Suggestions",
+      "description": "Turns off suggested apps, tips and promotions in Start, Settings, File Explorer and on the lock screen.",
+      "category": "Privacy & Telemetry",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SilentInstalledAppsEnabled",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SystemPaneSuggestionsEnabled",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SoftLandingEnabled",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "RotatingLockScreenOverlayEnabled",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SubscribedContent-310093Enabled",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SubscribedContent-338387Enabled",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SubscribedContent-338388Enabled",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SubscribedContent-338389Enabled",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SubscribedContent-338393Enabled",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SubscribedContent-353694Enabled",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SubscribedContent-353696Enabled",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SubscribedContent-353698Enabled",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "Start_IrisRecommendations",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "ShowSyncProviderNotifications",
+          "type": "DWord",
+          "value": 0
+        },
+        {
+          "path": "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\UserProfileEngagement",
+          "name": "ScoobeSystemSettingEnabled",
+          "type": "DWord",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "Disable Telemetry Services and Tasks",
+      "description": "Turns off the telemetry service and the scheduled tasks that collect usage data. Takes effect after a restart.",
+      "category": "Privacy & Telemetry",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "DiagTrack",
+          "name": "StartType",
+          "type": "Service",
+          "value": "disabled"
+        },
+        {
+          "path": "\\Microsoft\\Windows\\Application Experience\\Microsoft Compatibility Appraiser",
+          "name": "State",
+          "type": "Task",
+          "value": "Disabled"
+        },
+        {
+          "path": "\\Microsoft\\Windows\\Application Experience\\Microsoft Compatibility Appraiser Exp",
+          "name": "State",
+          "type": "Task",
+          "value": "Disabled"
+        },
+        {
+          "path": "\\Microsoft\\Windows\\Customer Experience Improvement Program\\Consolidator",
+          "name": "State",
+          "type": "Task",
+          "value": "Disabled"
+        },
+        {
+          "path": "\\Microsoft\\Windows\\Customer Experience Improvement Program\\UsbCeip",
+          "name": "State",
+          "type": "Task",
+          "value": "Disabled"
+        },
+        {
+          "path": "\\Microsoft\\Windows\\Feedback\\Siuf\\DmClient",
+          "name": "State",
+          "type": "Task",
+          "value": "Disabled"
+        },
+        {
+          "path": "\\Microsoft\\Windows\\Feedback\\Siuf\\DmClientOnScenarioDownload",
+          "name": "State",
+          "type": "Task",
+          "value": "Disabled"
+        },
+        {
+          "path": "\\Microsoft\\Windows\\DiskDiagnostic\\Microsoft-Windows-DiskDiagnosticDataCollector",
+          "name": "State",
+          "type": "Task",
+          "value": "Disabled"
+        }
+      ]
+    },
+    {
+      "name": "Disable Cloud Clipboard",
+      "description": "Stops clipboard contents syncing between your devices. Local clipboard history still works.",
+      "category": "Privacy & Telemetry",
+      "kind": "Registry",
+      "risk": "Safe",
+      "registry": [
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+          "name": "AllowCrossDeviceClipboard",
+          "type": "DWord",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "Disable Find My Device",
+      "description": "Stops Windows recording this device's location. You will not be able to locate it if it is lost.",
+      "category": "Privacy & Telemetry",
+      "kind": "Registry",
+      "risk": "Situational",
+      "registry": [
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\FindMyDevice",
+          "name": "AllowFindMyDevice",
+          "type": "DWord",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "Disable CPU Core Parking",
+      "description": "Keeps every CPU core awake while plugged in. Modern Windows schedules around this already, so measure before keeping it.",
+      "category": "Hardware & Gaming",
+      "kind": "Registry",
+      "risk": "Experimental",
+      "registry": [
+        {
+          "path": "54533251-82be-4824-96c1-47b60b740d00\\0cc5b647-c1df-4637-891a-dec35c318583",
+          "name": "AC",
+          "type": "PowerSetting",
+          "value": 100
+        }
+      ]
+    },
+    {
+      "name": "Allow System-Wide Timer Requests",
+      "description": "A high-resolution timer requested by one program applies to all of them again, as before Windows 10 2004. Uses more power. Requires reboot.",
+      "category": "Hardware & Gaming",
+      "kind": "Registry",
+      "risk": "Experimental",
+      "registry": [
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel",
+          "name": "GlobalTimerResolutionRequests",
+          "type": "DWord",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "name": "Games Multimedia Scheduler Profile",
+      "description": "Raises the scheduling priority of games that register with the Windows multimedia scheduler. Many do not. Requires reboot.",
+      "category": "Hardware & Gaming",
+      "kind": "Registry",
+      "risk": "Experimental",
+      "registry": [
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games",
+          "name": "GPU Priority",
+          "type": "DWord",
+          "value": 8
+        },
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games",
+          "name": "Priority",
+          "type": "DWord",
+          "value": 6
+        },
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games",
+          "name": "Scheduling Category",
+          "type": "String",
+          "value": "High"
+        },
+        {
+          "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games",
+          "name": "SFIO Priority",
+          "type": "String",
+          "value": "High"
+        }
+      ]
+    },
+    {
+      "name": "Variable Refresh Rate for Windowed Games",
+      "description": "Lets windowed DirectX 11 games without their own support use a G-Sync or FreeSync display.",
+      "category": "Gaming & Performance",
+      "kind": "Registry",
+      "risk": "Situational",
+      "registry": [
+        {
+          "path": "DirectXUserGlobalSettings",
+          "name": "VRROptimizeEnable",
+          "type": "DirectX",
+          "value": "1"
+        }
+      ]
+    },
+    {
+      "name": "Disable Print Spooler",
+      "description": "For PCs that never print. Printing, including to PDF, stops working. Takes effect after a restart.",
+      "category": "Advanced",
+      "kind": "Registry",
+      "risk": "Situational",
+      "registry": [
+        {
+          "path": "Spooler",
+          "name": "StartType",
+          "type": "Service",
+          "value": "disabled"
+        }
+      ]
+    },
+    {
+      "name": "Disable SysMain",
+      "description": "Stops preloading apps into memory. Can help with a hard drive or little RAM; usually pointless on an SSD. Takes effect after a restart.",
+      "category": "Advanced",
+      "kind": "Registry",
+      "risk": "Situational",
+      "registry": [
+        {
+          "path": "SysMain",
+          "name": "StartType",
+          "type": "Service",
+          "value": "disabled"
+        }
+      ]
+    },
+    {
+      "name": "Disable Xbox Services",
+      "description": "For PCs that do not use the Xbox app. Game Pass, Xbox sign-in and cloud saves stop working. Takes effect after a restart.",
+      "category": "Advanced",
+      "kind": "Registry",
+      "risk": "Situational",
+      "registry": [
+        {
+          "path": "XblAuthManager",
+          "name": "StartType",
+          "type": "Service",
+          "value": "disabled"
+        },
+        {
+          "path": "XblGameSave",
+          "name": "StartType",
+          "type": "Service",
+          "value": "disabled"
+        },
+        {
+          "path": "XboxNetApiSvc",
+          "name": "StartType",
+          "type": "Service",
+          "value": "disabled"
+        },
+        {
+          "path": "XboxGipSvc",
+          "name": "StartType",
+          "type": "Service",
+          "value": "disabled"
+        }
+      ]
+    }
+  ],
+  "presets": [
+    {
+      "id": "safe",
+      "name": "Safe",
+      "description": "Privacy basics and everyday fixes. Nothing with a tradeoff.",
+      "tweaks": [
+        "Create Restore Point",
+        "Disable Telemetry",
+        "Disable Activity History",
+        "Disable Delivery Optimization",
+        "Disable Consumer Features",
+        "Disable Windows Ads and Suggestions",
+        "Stop Edge Running in Background",
+        "Show File Extensions",
+        "Disable Bing in Start Search",
+        "End Task with Right Click",
+        "Enable Long Paths",
+        "Remove Startup App Delay"
+      ]
+    },
+    {
+      "id": "gaming",
+      "name": "Gaming",
+      "description": "For a plugged-in gaming PC. Uses more power.",
+      "tweaks": [
+        "Create Restore Point",
+        "Game Mode",
+        "Disable Game DVR Recording",
+        "Disable Mouse Acceleration",
+        "Disable Sticky Keys",
+        "Disable Filter and Toggle Keys Shortcuts",
+        "Optimizations for Windowed Games",
+        "Enable Hardware Accelerated GPU Scheduling",
+        "High Performance Power Plan",
+        "Disable USB Selective Suspend",
+        "Disable Power Throttling",
+        "Stop Edge Running in Background",
+        "Remove Startup App Delay"
+      ]
+    },
+    {
+      "id": "laptop",
+      "name": "Laptop",
+      "description": "Less running in the background, and no power tweaks that cost battery life.",
+      "tweaks": [
+        "Create Restore Point",
+        "Disable Telemetry",
+        "Disable Activity History",
+        "Disable Delivery Optimization",
+        "Disable Consumer Features",
+        "Disable Windows Ads and Suggestions",
+        "Stop Edge Running in Background",
+        "Disable Background Apps",
+        "Stop Apps Reopening After Restart",
+        "Disable Telemetry Services and Tasks"
+      ]
+    },
+    {
+      "id": "lowend",
+      "name": "Low-end PC",
+      "description": "For little RAM or a slow CPU: fewer effects, fewer background processes.",
+      "tweaks": [
+        "Create Restore Point",
+        "Disable Telemetry",
+        "Disable Activity History",
+        "Disable Delivery Optimization",
+        "Disable Consumer Features",
+        "Disable Windows Ads and Suggestions",
+        "Stop Edge Running in Background",
+        "Visual Effects: Best Performance",
+        "Disable Background Apps",
+        "Disable Game DVR Recording",
+        "Stop Apps Reopening After Restart",
+        "Disable Telemetry Services and Tasks",
+        "Disable Rarely Used Services"
+      ]
+    },
+    {
+      "id": "privacy",
+      "name": "Privacy",
+      "description": "Everything that sends data or runs AI features. Turning Recall off deletes its saved snapshots.",
+      "tweaks": [
+        "Create Restore Point",
+        "Disable Telemetry",
+        "Disable Activity History",
+        "Disable Delivery Optimization",
+        "Disable Consumer Features",
+        "Disable Windows Ads and Suggestions",
+        "Stop Edge Running in Background",
+        "Disable Location Tracking",
+        "Disable Bing in Start Search",
+        "Disable Recall",
+        "Disable Copilot and Click to Do",
+        "Disable AI in Paint, Notepad and Edge",
+        "Disable Telemetry Services and Tasks",
+        "Disable Cloud Clipboard",
+        "Edge Debloat"
+      ]
+    }
+  ]
+}

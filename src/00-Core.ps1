@@ -66,6 +66,7 @@ function New-MoscoviumContext {
         LogFile    = Join-Path $stateDir 'moscovium-cli.log'
         Tweaks     = @()
         TweakCategories = @()
+        Presets    = @()
         Apps       = @()
         AppCategories   = @()
         Guides     = @()
@@ -83,6 +84,9 @@ function New-MoscoviumContext {
         Applied    = 0
         Failed     = 0
         Skipped    = 0
+        # Sticky, unlike Failed, which Write-RunSummary resets after each batch.
+        # Decides the exit code.
+        HadError   = $false
     }
 }
 
@@ -173,6 +177,7 @@ function Write-Warn {
 
 function Write-Err {
     param([Parameter(Mandatory)][string]$Message)
+    $Ctx.HadError = $true
     Write-Status -Glyph (Get-Glyph 'Err') -Color (Get-Color 'Err') -Message $Message -MessageColor (Get-Color 'Err')
     Write-Log $Message 'ERROR'
 }
@@ -308,13 +313,18 @@ function Get-RelaunchCommand {
 
     $argText = $parts -join ' '
 
+    # An elevated process starts in System32, so relative paths (-Profile
+    # .\setup.json) would stop resolving without this.
+    $cwd = (Get-Location -PSProvider FileSystem).ProviderPath -replace "'", "''"
+    $setLocation = "Set-Location -LiteralPath '$cwd'; "
+
     if ($PSCommandPath -and (Test-Path -LiteralPath $PSCommandPath)) {
         $escaped = $PSCommandPath -replace "'", "''"
-        return "& '$escaped' $argText"
+        return "$setLocation& '$escaped' $argText"
     }
 
     $url = $Ctx.SourceUrl -replace "'", "''"
-    return "& ([scriptblock]::Create((irm '$url'))) $argText"
+    return "$setLocation& ([scriptblock]::Create((irm '$url'))) $argText"
 }
 
 function Invoke-SelfElevate {

@@ -57,6 +57,7 @@ function ConvertTo-RegistryValueKind {
         'STRING' { [Microsoft.Win32.RegistryValueKind]::String }
         'EXPANDSTRING' { [Microsoft.Win32.RegistryValueKind]::ExpandString }
         'BINARY' { [Microsoft.Win32.RegistryValueKind]::Binary }
+        'MULTISTRING' { [Microsoft.Win32.RegistryValueKind]::MultiString }
         default  { throw "Unsupported registry value type '$Type'." }
     }
 }
@@ -67,6 +68,9 @@ function ConvertTo-TypedRegistryValue {
     switch ($Type.ToUpperInvariant()) {
         'DWORD'  { return [int]$Value }
         'QWORD'  { return [long]$Value }
+        # The leading comma stops PowerShell unrolling the array on return.
+        'BINARY'      { return , [byte[]]@($Value) }
+        'MULTISTRING' { return , [string[]]@($Value) }
         default  { if ($null -eq $Value) { return '' } else { return [string]$Value } }
     }
 }
@@ -90,7 +94,8 @@ function Get-RegistryValueSnapshot {
         }
 
         # GetValue with $null default distinguishes "absent" from "present and empty".
-        $current = $key.GetValue($Name, $null)
+        # Unexpanded, or %USERPROFILE% would be restored as a literal path.
+        $current = $key.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
         if ($null -eq $current) {
             return [pscustomobject]@{
                 path = $Path; name = $Name; keyExisted = $true; existed = $false; type = $null; value = $null
@@ -188,8 +193,12 @@ function Remove-EmptyRegistryKey {
 function Test-RegistryValueApplied {
     param([Parameter(Mandatory)]$Desired)
 
-    $snapshot = Get-RegistryValueSnapshot -Path $Desired.path -Name $Desired.name
-    if (-not $snapshot.existed) { return $false }
+    $snapshot = Get-TweakValueSnapshot -Item $Desired
+    if (-not $snapshot -or -not $snapshot.existed) { return $false }
+
+    # Right number, wrong type is not applied: Windows ignores it.
+    if ($snapshot.type -ne $Desired.type) { return $false }
+    if (Test-SystemValueType $Desired.type) { return ([string]$snapshot.value -eq [string]$Desired.value) }
 
     $expected = ConvertTo-TypedRegistryValue -Type $Desired.type -Value $Desired.value
 
@@ -215,8 +224,10 @@ function Save-BackupRecord {
     if ($Record.entries.Count -eq 0) { return $null }
 
     Initialize-State
-    $stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss')
-    $path  = Join-Path $Ctx.BackupDir "backup-$stamp.json"
+    # Named after the record, not the clock: a run saves the same record again
+    # after every tweak, and two runs in one second must not share a file.
+    $created = [datetime]::Parse($Record.createdUtc, [Globalization.CultureInfo]::InvariantCulture, 'RoundtripKind')
+    $path  = Join-Path $Ctx.BackupDir ("backup-{0}.json" -f $created.ToString('yyyyMMdd-HHmmss-fff'))
 
     $json = $Record | ConvertTo-Json -Depth 10
     [IO.File]::WriteAllText($path, $json, (New-Object Text.UTF8Encoding $false))
@@ -262,4 +273,32 @@ function Find-TweakBackup {
     }
 
     return $null
+}
+
+# The snapshot -Revert should really restore for one value.
+#
+# Applying a tweak twice, or two tweaks that share a value, snapshots a value
+# Moscovium wrote itself, and restoring that undoes nothing. So when the
+# snapshot holds something the catalog writes there, look back for the newest
+# one that does not. If there is none, the user had that value to begin with.
+function Find-OriginalValue {
+    param([Parameter(Mandatory)]$Snapshot, [Parameter(Mandatory)]$Tweak)
+
+    $ours = @(@($Ctx.Tweaks) + @($Tweak) | ForEach-Object { $_.registry } |
+        Where-Object { $_ -and $_.path -eq $Snapshot.path -and $_.name -eq $Snapshot.name } |
+        ForEach-Object { [string]$_.value })
+
+    if (-not $Snapshot.existed -or $ours -notcontains [string]$Snapshot.value) { return $Snapshot }
+
+    foreach ($backup in @(Get-BackupRecords)) {
+        foreach ($entry in $backup.Record.entries.PSObject.Properties) {
+            foreach ($value in @($entry.Value.values)) {
+                if ($value.path -ne $Snapshot.path -or $value.name -ne $Snapshot.name) { continue }
+                if ((Get-SnapshotScheme $value) -ne (Get-SnapshotScheme $Snapshot)) { continue }
+                if (-not $value.existed -or $ours -notcontains [string]$value.value) { return $value }
+            }
+        }
+    }
+
+    return $Snapshot
 }

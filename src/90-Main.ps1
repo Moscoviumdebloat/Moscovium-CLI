@@ -12,8 +12,8 @@ function Show-Help {
     Write-Line "  v$($Ctx.Version) - Windows debloat and setup toolbox" -Color DarkGray
     Write-Line ''
     Write-Line '  USAGE' -Color White
-    Write-Line '    irm moscovium.win | iex                       interactive menu' -Color Gray
-    Write-Line '    & ([scriptblock]::Create((irm moscovium.win))) -Status' -Color Gray
+    Write-Line "    irm $($Ctx.SourceUrl) | iex" -Color Gray
+    Write-Line "    & ([scriptblock]::Create((irm $($Ctx.SourceUrl)))) -Status" -Color Gray
     Write-Line '    .\moscovium.ps1 -Apply "Disable Telemetry"' -Color Gray
     Write-Line ''
     Write-Line '  TWEAKS' -Color White
@@ -31,6 +31,9 @@ function Show-Help {
     Write-Line '    -Gui               open the graphical interface' -Color Gray
     Write-Line '    -Tasks             live task manager: CPU, memory, disk, network, processes' -Color Gray
     Write-Line '    -Toolbox <id>      run a toolbox action (see -List toolbox)' -Color Gray
+    Write-Line '    -Startup           list the apps that start with Windows' -Color Gray
+    Write-Line '    -DisableStartup <names>, -EnableStartup <names>  turn them off or on' -Color Gray
+    Write-Line '    -RemoveApp <names>, -RestoreApp <names>  Windows apps (see -List removable)' -Color Gray
     Write-Line '    -InstallManager <id>  install a package manager: choco or scoop' -Color Gray
     Write-Line '    -Customize <id>    install Open-Shell, Nilesoft Shell, StartAllBack or ExplorerPatcher' -Color Gray
     Write-Line '    -Drivers           display adapters, devices with problems, where to get drivers' -Color Gray
@@ -87,6 +90,7 @@ function Show-TweakCatalog {
             Write-Line '  - ' -Color DarkGray -NoNewline
             Write-Line $tweak.name -Color White
             Write-Info $tweak.description
+            if ($tweak.risk -ne 'Safe') { Write-Info "risk: $($tweak.risk)" }
 
             if ($tweak.kind -ne 'Registry') { Write-Info "action: $($tweak.kind) (not reversible)" }
         }
@@ -168,6 +172,7 @@ function Invoke-List {
             '^packages?$' { Show-PackageManagerCatalog }
             '^managers?$' { Show-PackageManagerCatalog }
             '^custom'     { Show-CustomizationCatalog }
+            '^removable$' { Show-RemovableApp }
             '^cursors?$'  { Show-CursorPresetCatalog }
             '^categor'    {
                 Write-SectionHeading 'Tweak categories'
@@ -176,7 +181,7 @@ function Invoke-List {
                 Format-Columns -Items $Ctx.AppCategories
             }
             default {
-                Write-Err "Don't know how to list '$item'. Try: tweaks, apps, toolbox, packages, customization, cursors, backups, categories."
+                Write-Err "Don't know how to list '$item'. Try: tweaks, apps, toolbox, packages, customization, cursors, removable, backups, categories."
             }
         }
     }
@@ -260,6 +265,7 @@ function Invoke-Main {
         Write-UnknownNames -Unknown $resolved.Unknown -Kind 'tweak'
 
         if ($resolved.Matched.Count -gt 0) {
+            Write-TweakRisk -Tweaks $resolved.Matched
             $proceed = $Ctx.DryRun -or $Ctx.AssumeYes -or
                 (Confirm-Action "Apply $($resolved.Matched.Count) tweak(s)?" -DefaultYes)
             if ($proceed) { Invoke-Tweaks -Tweaks $resolved.Matched -Mode Apply }
@@ -310,6 +316,14 @@ function Invoke-Main {
     }
 
     if (& $has 'Toolbox')       { Invoke-ToolboxAction -Id $Bound['Toolbox']; $didSomething = $true }
+
+    # Not in $mutating either: both are per user, and elevating could switch to
+    # another user's account. A machine-wide startup entry says it needs admin.
+    if (& $has 'DisableStartup') { Set-StartupAppByName -Names $Bound['DisableStartup'] -Enabled $false; $didSomething = $true }
+    if (& $has 'EnableStartup')  { Set-StartupAppByName -Names $Bound['EnableStartup'] -Enabled $true; $didSomething = $true }
+    if (& $has 'Startup')        { Show-StartupApp; $didSomething = $true }
+    if (& $has 'RemoveApp')      { Remove-WindowsAppByName -Names $Bound['RemoveApp']; $didSomething = $true }
+    if (& $has 'RestoreApp')     { Restore-WindowsApp -Names $Bound['RestoreApp']; $didSomething = $true }
 
     # Deliberately not in $mutating above. Chocolatey's installer needs
     # administrator and gets its own elevated child process; Scoop's *refuses*
@@ -414,6 +428,6 @@ function Invoke-Main {
         Show-MainMenu
     }
 
-    if ($Ctx.Failed -gt 0) { return 1 }
+    if ($Ctx.HadError) { return 1 }
     return 0
 }
