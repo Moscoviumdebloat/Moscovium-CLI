@@ -194,7 +194,7 @@ param(
     [string[]]`$DisableStartup,
     [string[]]`$EnableStartup,
     [string]  `$Game,
-    [ValidateSet('gpu', 'priority', 'fullscreen')][string[]]`$GameSettings,
+    [string[]]`$GameSettings,
     [string]  `$RevertGame,
     [string[]]`$RemoveApp,
     [string[]]`$RestoreApp,

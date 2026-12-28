@@ -5,7 +5,7 @@
 
         irm https://raw.githubusercontent.com/Moscoviumdebloat/Moscovium-CLI/main/moscovium.ps1 | iex
 
-    Build d5c6b0d87f  (a digest of src/ and data/ - same sources, same id).
+    Build ca622506a0  (a digest of src/ and data/ - same sources, same id).
     Check with:  .\moscovium.ps1 -Version
 
     GENERATED FILE - do not edit.
@@ -32,7 +32,7 @@ param(
     [string[]]$DisableStartup,
     [string[]]$EnableStartup,
     [string]  $Game,
-    [ValidateSet('gpu', 'priority', 'fullscreen')][string[]]$GameSettings,
+    [string[]]$GameSettings,
     [string]  $RevertGame,
     [string[]]$RemoveApp,
     [string[]]$RestoreApp,
@@ -15354,7 +15354,13 @@ Add-Type -AssemblyName System.Windows.Forms
         if ($needsSta)   { $reasons += 'an STA thread' }
         Write-Step ("Reopening the GUI with " + ($reasons -join ' and '))
 
-        $command = Get-RelaunchCommand -BoundParameters $BoundParameters
+        # Opened from the menu there are no parameters to replay, and the new process
+        # would show the menu again instead of the window.
+        $forward = @{} + $BoundParameters
+        $forward['Gui'] = $true
+        if ($Ctx.DryRun) { $forward['DryRun'] = $true }
+
+        $command = Get-RelaunchCommand -BoundParameters $forward
         # Always the 5.1 host: it is STA by default and always present.
         $host51 = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
@@ -17927,4 +17933,4 @@ Add-Type -AssemblyName System.Windows.Forms
         Restore-ConsoleEncoding -Previous $previousEncoding
     }
 
-} $PSBoundParameters '2.1.0' $SourceUrl 'd5c6b0d87f'
+} $PSBoundParameters '2.1.0' $SourceUrl 'ca622506a0'
